@@ -145,11 +145,20 @@ export async function setSafeLineSiteMode(
 
 export async function setSafeLineSiteChallenge(
   siteId: number,
-  enabled: boolean
+  enabled: boolean,
+  opts?: { level?: number; expireHours?: number; replay?: boolean }
 ): Promise<void> {
+  const level = opts?.level ?? 1;
+  const expire = Math.max(1, opts?.expireHours ?? 1) * 3600;
+  const replay = opts?.replay ?? false;
   await requestSafeLine("PUT", "/api/open/site/challenge", {
-    ids: [siteId],
-    challenge_is_enabled: enabled,
+    id: siteId,
+    enable: enabled,
+    level,
+    expire,
+    replay,
+    negate: false,
+    pattern: [],
   });
 }
 
@@ -590,6 +599,31 @@ export async function getSafeLineSiteChaos(
     "GET",
     `/api/open/site/${siteId}/chaos`
   );
+}
+
+export async function updateSafeLineSiteChaos(
+  siteId: number,
+  cfg: {
+    is_enabled: boolean;
+    html_encryption?: boolean;
+    html_fast_decryption?: boolean;
+    js_encryption?: boolean;
+    js_path?: string[];
+    img_encryption?: boolean;
+    img_watermark?: string;
+    img_text?: string;
+  }
+): Promise<unknown> {
+  return requestSafeLine("POST", `/api/open/site/${siteId}/chaos`, {
+    is_enabled: cfg.is_enabled,
+    html_encryption: cfg.html_encryption ?? cfg.is_enabled,
+    html_fast_decryption: cfg.html_fast_decryption ?? false,
+    js_encryption: cfg.js_encryption ?? false,
+    js_path: cfg.js_path ?? [],
+    img_encryption: cfg.img_encryption ?? false,
+    img_watermark: cfg.img_watermark ?? "",
+    img_text: cfg.img_text ?? "",
+  });
 }
 
 export async function getSafeLineBotRecords(): Promise<{

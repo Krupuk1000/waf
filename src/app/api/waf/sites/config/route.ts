@@ -5,10 +5,12 @@ import {
   createSafeLineSiteAcl,
   deleteSafeLineSiteAcl,
   getSafeLineSiteAcl,
+  getSafeLineSiteChaos,
   relieveSafeLineAclRecord,
   setSafeLineSiteChallenge,
   updateSafeLineSiteAcl,
   updateSafeLineSiteAclsBulk,
+  updateSafeLineSiteChaos,
   updateSafeLineSiteExcludes,
   updateSafeLineSiteWaiting,
 } from "@/lib/clients/safeline";
@@ -73,6 +75,33 @@ export async function POST(request: NextRequest) {
         action: "SITE_CHALLENGE_TOGGLE",
         target: `site:${siteId}`,
         detail: `${enabled ? "Enabled" : "Disabled"} bot/challenge protection`,
+        status: "success",
+      });
+      return NextResponse.json({ ok: true, enabled });
+    }
+
+    if (op === "chaos") {
+      const enabled = Boolean(body?.enabled);
+      const current = await getSafeLineSiteChaos(siteId).catch(() => null);
+      const htmlEncryption =
+        body?.html_encryption !== undefined
+          ? Boolean(body.html_encryption)
+          : enabled
+          ? true
+          : false;
+      await updateSafeLineSiteChaos(siteId, {
+        is_enabled: enabled,
+        html_encryption: htmlEncryption,
+        html_fast_decryption: enabled ? Boolean(current?.html_fast_decryption) : false,
+        js_encryption: enabled ? Boolean(current?.js_encryption) : false,
+        js_path: [],
+        img_encryption: enabled ? Boolean(current?.img_encryption) : false,
+      });
+      await appendAuditEntry({
+        actor: session.user,
+        action: "SITE_CHAOS_TOGGLE",
+        target: `site:${siteId}`,
+        detail: `${enabled ? "Enabled" : "Disabled"} Dynamic Chaos (html_encryption=${htmlEncryption})`,
         status: "success",
       });
       return NextResponse.json({ ok: true, enabled });
