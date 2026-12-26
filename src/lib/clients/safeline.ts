@@ -153,6 +153,20 @@ export async function setSafeLineSiteChallenge(
   });
 }
 
+export async function getSafeLineSiteExcludes(siteId: number): Promise<{
+  prefixes: string[];
+  content_types: string[];
+}> {
+  const res = await requestSafeLine<{
+    prefixes?: string[] | null;
+    content_types?: string[] | null;
+  }>("GET", `/api/open/site/${siteId}/excludes`);
+  return {
+    prefixes: Array.isArray(res?.prefixes) ? res.prefixes : [],
+    content_types: Array.isArray(res?.content_types) ? res.content_types : [],
+  };
+}
+
 export async function updateSafeLineSiteExcludes(
   siteId: number,
   prefixes: string[],

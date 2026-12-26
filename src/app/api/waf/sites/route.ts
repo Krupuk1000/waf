@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import {
   getSafeLineCerts,
   getSafeLineSiteAcl,
+  getSafeLineSiteExcludes,
   getSafeLineSites,
-} from "@/lib/safeline";
+} from "@/lib/clients/safeline";
 
 export const dynamic = "force-dynamic";
 
@@ -15,18 +16,28 @@ export async function GET() {
     ]);
 
     const aclsBySite: Record<number, unknown[]> = {};
-    await Promise.all(
+    const enrichedSites = await Promise.all(
       sites.map(async (s) => {
-        try {
-          aclsBySite[s.id] = await getSafeLineSiteAcl(s.id);
-        } catch {
-          aclsBySite[s.id] = [];
-        }
+        const [acls, excludes] = await Promise.all([
+          getSafeLineSiteAcl(s.id).catch(() => []),
+          getSafeLineSiteExcludes(s.id).catch(() => ({
+            prefixes: Array.isArray(s.exclude_paths) ? s.exclude_paths : [],
+            content_types: Array.isArray(s.exclude_content_type)
+              ? s.exclude_content_type
+              : [],
+          })),
+        ]);
+        aclsBySite[s.id] = acls;
+        return {
+          ...s,
+          exclude_paths: excludes.prefixes,
+          exclude_content_type: excludes.content_types,
+        };
       })
     );
 
     return NextResponse.json(
-      { sites, certs, aclsBySite },
+      { sites: enrichedSites, certs, aclsBySite },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
