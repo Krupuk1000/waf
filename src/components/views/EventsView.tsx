@@ -54,7 +54,8 @@ interface SecurityEventItem extends SafeLineSecurityEvent {
 
 export default function EventsView() {
   const { message } = AntdApp.useApp();
-  const { data, adminUser, userRole, openLogin, setSelectedEvent } = useWaf();
+  const { data, adminUser, userRole, openLogin, setSelectedEvent, fetchData } =
+    useWaf();
   const sites = data?.sites || [];
 
   const [mode, setMode] = useState<"records" | "sessions">("records");
@@ -161,6 +162,30 @@ export default function EventsView() {
     await loadData();
   };
 
+  const handleUnblockIp = async (ip: string) => {
+    if (userRole === "viewer") {
+      message.warning("Role Viewer hanya memiliki akses baca.");
+      return;
+    }
+    if (!adminUser) {
+      openLogin();
+      return;
+    }
+    const res = await fetch("/api/waf/policies", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ op: "unblock-ip", ip }),
+    });
+    const json = await res.json();
+    if (!res.ok) {
+      message.error(json?.error || `HTTP ${res.status}`);
+      return;
+    }
+    message.success(`IP ${ip} berhasil di-unblokir dari daftar blokir SafeLine.`);
+    await loadData();
+    fetchData(true, false);
+  };
+
   const recordCols: ColumnsType<LogRecordItem> = [
     {
       title: "Waktu (WIB)",
@@ -187,9 +212,20 @@ export default function EventsView() {
             {ip}
           </Text>
           {r.ipBlocked && (
-            <Tag color="red" className="m-0 whitespace-nowrap">
-              Terblokir
-            </Tag>
+            <Popconfirm
+              title={`Hapus blokir IP ${ip} dari SafeLine?`}
+              okText="Unblokir"
+              cancelText="Batal"
+              onConfirm={() => handleUnblockIp(ip)}
+            >
+              <Tag
+                color="red"
+                className="m-0 whitespace-nowrap cursor-pointer"
+                title="Klik untuk membuka blokir (Unblokir) IP ini"
+              >
+                Terblokir ×
+              </Tag>
+            </Popconfirm>
           )}
         </Space>
       ),
@@ -316,9 +352,20 @@ export default function EventsView() {
             {ip}
           </Text>
           {s.ipBlocked && (
-            <Tag color="red" className="m-0 whitespace-nowrap">
-              Terblokir
-            </Tag>
+            <Popconfirm
+              title={`Hapus blokir IP ${ip} dari SafeLine?`}
+              okText="Unblokir"
+              cancelText="Batal"
+              onConfirm={() => handleUnblockIp(ip)}
+            >
+              <Tag
+                color="red"
+                className="m-0 whitespace-nowrap cursor-pointer"
+                title="Klik untuk membuka blokir (Unblokir) IP ini"
+              >
+                Terblokir ×
+              </Tag>
+            </Popconfirm>
           )}
         </Space>
       ),

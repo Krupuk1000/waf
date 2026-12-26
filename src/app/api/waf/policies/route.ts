@@ -156,25 +156,65 @@ export async function POST(request: NextRequest) {
 
     if (op === "unblock-ip") {
       const ip = String(body?.ip || "").trim();
-      const groupId = Number(body?.groupId);
-      const groups = await getSafeLineIPGroups();
-      const targetGroup = groups.find((g) => g.id === groupId);
-      if (!targetGroup || targetGroup.builtin) {
+      const rawGroupId = body?.groupId;
+      if (!ip) {
+        return NextResponse.json(
+          { error: "Alamat IP wajib diisi" },
+          { status: 400 }
+        );
+      }
+
+      const [groups, settings] = await Promise.all([
+        getSafeLineIPGroups(),
+        getAlertSettings(),
+      ]);
+
+      const targets = rawGroupId
+        ? groups.filter((g) => g.id === Number(rawGroupId) && !g.builtin)
+        : groups.filter(
+            (g) =>
+              !g.builtin &&
+              ((g.ips || []).includes(ip) ||
+                g.id === settings.blocklistIpGroupId ||
+                g.comment === BLOCKLIST_GROUP_NAME)
+          );
+
+      if (targets.length === 0) {
         return NextResponse.json(
           { error: "IP Group tidak ditemukan atau merupakan group bawaan" },
           { status: 400 }
         );
       }
-      const nextIps = (targetGroup.ips || []).filter((item) => item !== ip);
-      await updateSafeLineIPGroup(targetGroup.id, targetGroup.comment, nextIps);
+
+      const removedFromGroups: number[] = [];
+      for (const targetGroup of targets) {
+        if (rawGroupId || (targetGroup.ips || []).includes(ip)) {
+          const nextIps = (targetGroup.ips || []).filter((item) => item !== ip);
+          await updateSafeLineIPGroup(targetGroup.id, targetGroup.comment, nextIps);
+          removedFromGroups.push(targetGroup.id);
+        }
+      }
+
+      if (removedFromGroups.length === 0) {
+        return NextResponse.json(
+          { error: `IP ${ip} tidak ditemukan pada daftar blokir kustom` },
+          { status: 404 }
+        );
+      }
+
       await appendAuditEntry({
         actor: session.user,
         action: "WAF_UNBLOCK_IP",
         target: ip,
-        detail: `Removed ${ip} from IP Group #${targetGroup.id}`,
+        detail: `Removed ${ip} from IP Group ${removedFromGroups.map((id) => `#${id}`).join(", ")}`,
         status: "success",
       });
-      return NextResponse.json({ ok: true, ip, groupId: targetGroup.id });
+      return NextResponse.json({
+        ok: true,
+        ip,
+        groupId: removedFromGroups[0],
+        removedFromGroups,
+      });
     }
 
     if (op === "create-ipgroup") {

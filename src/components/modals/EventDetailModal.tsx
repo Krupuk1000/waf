@@ -35,7 +35,7 @@ export default function EventDetailModal({
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [blocking, setBlocking] = useState(false);
   const [appealing, setAppealing] = useState(false);
-  const [blockedNow, setBlockedNow] = useState(false);
+  const [blockedOverride, setBlockedOverride] = useState<boolean | null>(null);
   const [appealedOverride, setAppealedOverride] = useState<boolean | null>(null);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
@@ -46,7 +46,7 @@ export default function EventDetailModal({
     if (!event) return;
     setDetail(null);
     setFeedback(null);
-    setBlockedNow(false);
+    setBlockedOverride(null);
     setAppealedOverride(null);
 
     if (event.source === "safeline" && event.id.startsWith("sl:")) {
@@ -64,7 +64,10 @@ export default function EventDetailModal({
 
   if (!event) return null;
 
-  const isIpBlocked = blockedNow || Boolean(detail?.ipBlocked ?? event.ipBlocked);
+  const isIpBlocked =
+    blockedOverride !== null
+      ? blockedOverride
+      : Boolean(detail?.ipBlocked ?? event.ipBlocked);
   const isFalsePositive =
     appealedOverride !== null
       ? appealedOverride
@@ -72,19 +75,23 @@ export default function EventDetailModal({
 
   const formattedTime = formatWibDateTime(event.timestamp);
 
-  const handleBlockIp = async () => {
+  const handleBlockToggle = async () => {
     if (!isAdmin) {
       onRequireLogin();
       return;
     }
     if (!event.srcip || event.srcip === "-") return;
+    const unblocking = isIpBlocked;
     setBlocking(true);
     setFeedback(null);
     try {
       const res = await fetch("/api/waf/policies", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ op: "block-ip", ip: event.srcip }),
+        body: JSON.stringify({
+          op: unblocking ? "unblock-ip" : "block-ip",
+          ip: event.srcip,
+        }),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -96,10 +103,12 @@ export default function EventDetailModal({
         });
         return;
       }
-      setBlockedNow(true);
+      setBlockedOverride(!unblocking);
       setFeedback({
         type: "success",
-        text: `IP ${event.srcip} ditambahkan ke SafeLine Blocklist (Group #${json.groupId ?? "-"})`,
+        text: unblocking
+          ? `IP ${event.srcip} dihapus dari SafeLine Blocklist (Group #${json.groupId ?? "-"})`
+          : `IP ${event.srcip} ditambahkan ke SafeLine Blocklist (Group #${json.groupId ?? "-"})`,
       });
       onIpBlocked(event.srcip);
       window.dispatchEvent(new CustomEvent("rsmm-waf-mutated"));
@@ -185,14 +194,13 @@ export default function EventDetailModal({
           )}
           {event.srcip && event.srcip !== "-" && (
             <Button
-              danger
-              type="primary"
-              onClick={handleBlockIp}
+              danger={!isIpBlocked}
+              type={isIpBlocked ? "default" : "primary"}
+              onClick={handleBlockToggle}
               loading={blocking}
-              disabled={isIpBlocked}
             >
               {isIpBlocked
-                ? `IP ${event.srcip} Sudah Terblokir`
+                ? `Unblokir IP ${event.srcip}`
                 : `Blokir IP ${event.srcip}`}
             </Button>
           )}
