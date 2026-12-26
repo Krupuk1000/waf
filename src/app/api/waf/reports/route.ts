@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { buildWafOverview } from "@/lib/aggregator";
+import { formatWibDateTime } from "@/lib/formatTime";
 import { getSafeLineCerts } from "@/lib/safeline";
 import type { TimeWindow } from "@/lib/types";
 
@@ -53,7 +54,7 @@ export async function GET(request: NextRequest) {
   if (format === "markdown") {
     const md = [
       `# Laporan Keamanan WAF & SIEM RSMM Bogor (${window})`,
-      `- **Waktu Generate**: ${report.generatedAt}`,
+      `- **Waktu Generate**: ${formatWibDateTime(report.generatedAt)} WIB`,
       `- **Referensi Kepatuhan**: ${report.complianceRef}`,
       `- **SafeLine Engine**: v${report.summary.safelineVersion} (${report.summary.safelineEdition})`,
       "",
@@ -82,6 +83,7 @@ export async function GET(request: NextRequest) {
       ...report.certificates.map(
         (c) => `- Cert #${c.id} (${c.domains.join(", ")}): Berlaku s/d \`${c.validBefore}\` (${c.expired ? "EXPIRED" : "Valid"})`
       ),
+      "",
     ].join("\n");
 
     return new NextResponse(md, {

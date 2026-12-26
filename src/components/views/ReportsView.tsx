@@ -29,27 +29,37 @@ export default function ReportsView() {
   const { windowRange, userRole } = useWaf();
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
   const [reportPreview, setReportPreview] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [form] = Form.useForm();
 
   const loadAll = useCallback(async () => {
-    const [auditRes, setRes, repRes] = await Promise.all([
-      fetch("/api/waf/audit", { cache: "no-store" }),
-      fetch("/api/waf/settings", { cache: "no-store" }),
-      fetch(`/api/waf/reports?window=${windowRange}`, { cache: "no-store" }),
-    ]);
-    if (auditRes.ok) {
-      const a = await auditRes.json();
-      setAuditEntries(a.entries || []);
+    setLoading(true);
+    try {
+      const [auditRes, setRes, repRes] = await Promise.all([
+        fetch("/api/waf/audit", { cache: "no-store" }),
+        fetch("/api/waf/settings", { cache: "no-store" }),
+        fetch(`/api/waf/reports?window=${windowRange}`, { cache: "no-store" }),
+      ]);
+      if (auditRes.ok) {
+        const a = await auditRes.json();
+        setAuditEntries(a.entries || []);
+      }
+      if (setRes.ok) {
+        const s = await setRes.json();
+        form.setFieldsValue(s);
+      }
+      if (repRes.ok) {
+        setReportPreview(await repRes.json());
+      }
+    } catch (err) {
+      message.error(
+        err instanceof Error ? err.message : "Gagal memuat data laporan"
+      );
+    } finally {
+      setLoading(false);
     }
-    if (setRes.ok) {
-      const s = await setRes.json();
-      form.setFieldsValue(s);
-    }
-    if (repRes.ok) {
-      setReportPreview(await repRes.json());
-    }
-  }, [windowRange, form]);
+  }, [windowRange, form, message]);
 
   useEffect(() => {
     loadAll();
@@ -69,7 +79,11 @@ export default function ReportsView() {
       });
       const json = await res.json();
       if (!res.ok) {
-        message.error(json?.error || `HTTP ${res.status}`);
+        message.error(
+          json?.detail
+            ? `${json?.error || "Gagal"}: ${json.detail}`
+            : json?.error || `HTTP ${res.status}`
+        );
         return;
       }
       message.success("Pengaturan alert Telegram/Webhook disimpan.");
@@ -144,13 +158,18 @@ export default function ReportsView() {
             size="small"
             title={`Laporan Keamanan Eksekutif (${windowRange})`}
             extra={
-              <Button
-                type="primary"
-                icon={<DownloadOutlined />}
-                href={`/api/waf/reports?window=${windowRange}&format=markdown`}
-              >
-                Unduh (.md)
-              </Button>
+              <Space size="small">
+                <Button onClick={loadAll} loading={loading}>
+                  Muat Ulang
+                </Button>
+                <Button
+                  type="primary"
+                  icon={<DownloadOutlined />}
+                  href={`/api/waf/reports?window=${windowRange}&format=markdown`}
+                >
+                  Unduh (.md)
+                </Button>
+              </Space>
             }
           >
             <Text type="secondary" className="block text-xs mb-3">
@@ -177,6 +196,7 @@ export default function ReportsView() {
 
                 <Table
                   size="small"
+                  loading={loading}
                   pagination={false}
                   rowKey="ruleId"
                   dataSource={(reportPreview.topAttackTypes || []).slice(0, 5)}
@@ -209,7 +229,7 @@ export default function ReportsView() {
               <Row gutter={12}>
                 <Col span={12}>
                   <Form.Item label="Token Bot Telegram" name="telegramBotToken">
-                    <Input placeholder="123456:ABC..." />
+                    <Input.Password placeholder="123456:ABC..." />
                   </Form.Item>
                 </Col>
                 <Col span={12}>
@@ -240,6 +260,7 @@ export default function ReportsView() {
         <Table
           size="small"
           rowKey="id"
+          loading={loading}
           columns={auditCols}
           dataSource={auditEntries}
           scroll={{ x: "max-content" }}

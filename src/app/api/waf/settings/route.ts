@@ -54,7 +54,12 @@ export async function POST(request: NextRequest) {
         detail: result.ok ? "Test notification sent" : result.error || "Failed",
         status: result.ok ? "success" : "error",
       });
-      return NextResponse.json(result, { status: result.ok ? 200 : 502 });
+      const statusCode = result.ok
+        ? 200
+        : result.error?.includes("Belum ada kanal notifikasi aktif")
+        ? 400
+        : 502;
+      return NextResponse.json(result, { status: statusCode });
     }
 
     const updated = await saveAlertSettings({
