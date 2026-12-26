@@ -122,10 +122,14 @@ export default function StatisticsView() {
     {
       title: "Waktu (WIB)",
       dataIndex: "timestamp",
-      width: 105,
+      width: 115,
       align: "right",
       render: (ts: string) => (
-        <Text type="secondary" className="font-mono-num text-xs">
+        <Text
+          type="secondary"
+          className="font-mono-num text-xs whitespace-nowrap"
+          style={{ whiteSpace: "nowrap" }}
+        >
           {formatWibTime(ts)}
         </Text>
       ),
@@ -245,8 +249,8 @@ export default function StatisticsView() {
           <Row gutter={[16, 16]}>
             <Col xs={24} md={12}>
               <Card size="small" title="Sistem Operasi & Browser Klien (WAF)">
-                <Row gutter={16}>
-                  <Col span={12}>
+                <Row gutter={[16, 16]}>
+                  <Col xs={24} sm={12}>
                     <Text type="secondary" className="block text-xs mb-2">
                       Sistem Operasi
                     </Text>
@@ -254,6 +258,7 @@ export default function StatisticsView() {
                       size="small"
                       pagination={false}
                       showHeader={false}
+                      scroll={{ x: "max-content" }}
                       rowKey="name"
                       dataSource={data?.clientOs || []}
                       columns={[
@@ -261,13 +266,21 @@ export default function StatisticsView() {
                         {
                           dataIndex: "percentage",
                           align: "right",
-                          width: 64,
-                          render: (v: number) => <Text code>{v}%</Text>,
+                          width: 96,
+                          render: (v: number) => (
+                            <Text
+                              code
+                              className="font-mono-num whitespace-nowrap"
+                              style={{ whiteSpace: "nowrap" }}
+                            >
+                              {v}%
+                            </Text>
+                          ),
                         },
                       ]}
                     />
                   </Col>
-                  <Col span={12}>
+                  <Col xs={24} sm={12}>
                     <Text type="secondary" className="block text-xs mb-2">
                       Browser / User-Agent
                     </Text>
@@ -275,6 +288,7 @@ export default function StatisticsView() {
                       size="small"
                       pagination={false}
                       showHeader={false}
+                      scroll={{ x: "max-content" }}
                       rowKey="name"
                       dataSource={data?.clientBrowsers || []}
                       columns={[
@@ -282,8 +296,16 @@ export default function StatisticsView() {
                         {
                           dataIndex: "percentage",
                           align: "right",
-                          width: 64,
-                          render: (v: number) => <Text code>{v}%</Text>,
+                          width: 96,
+                          render: (v: number) => (
+                            <Text
+                              code
+                              className="font-mono-num whitespace-nowrap"
+                              style={{ whiteSpace: "nowrap" }}
+                            >
+                              {v}%
+                            </Text>
+                          ),
                         },
                       ]}
                     />
@@ -300,6 +322,7 @@ export default function StatisticsView() {
                 <Table
                   size="small"
                   pagination={false}
+                  scroll={{ x: "max-content" }}
                   rowKey="id"
                   dataSource={(data?.siteStats || []).slice(0, 5)}
                   columns={[
@@ -317,16 +340,20 @@ export default function StatisticsView() {
                       title: "Request",
                       dataIndex: "requests",
                       align: "right",
-                      width: 90,
-                      render: (v: number) => v.toLocaleString("id-ID"),
+                      width: 96,
+                      render: (v: number) => (
+                        <span className="font-mono-num whitespace-nowrap" style={{ whiteSpace: "nowrap" }}>
+                          {v.toLocaleString("id-ID")}
+                        </span>
+                      ),
                     },
                     {
                       title: "Deteksi",
                       dataIndex: "attacksInWindow",
                       align: "right",
-                      width: 75,
+                      width: 88,
                       render: (v: number) => (
-                        <Tag color={v > 0 ? "orange" : "default"} className="m-0">
+                        <Tag color={v > 0 ? "orange" : "default"} className="m-0 whitespace-nowrap">
                           {v}
                         </Tag>
                       ),
@@ -401,8 +428,12 @@ export default function StatisticsView() {
                   title: "Hit",
                   dataIndex: "count",
                   align: "right",
-                  width: 75,
-                  render: (v: number) => v.toLocaleString("id-ID"),
+                  width: 85,
+                  render: (v: number) => (
+                    <span className="font-mono-num whitespace-nowrap" style={{ whiteSpace: "nowrap" }}>
+                      {v.toLocaleString("id-ID")}
+                    </span>
+                  ),
                 },
               ]}
             />
