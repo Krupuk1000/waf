@@ -1,0 +1,53 @@
+import { NextResponse } from "next/server";
+import {
+  getSafeLineBotRecords,
+  getSafeLineSiteAcl,
+  getSafeLineSites,
+  getSafeLineSiteWaiting,
+} from "@/lib/clients/safeline";
+
+export const dynamic = "force-dynamic";
+
+export async function GET() {
+  try {
+    const [sites, logs] = await Promise.all([
+      getSafeLineSites(),
+      getSafeLineBotRecords(),
+    ]);
+
+    const siteConfigs = await Promise.all(
+      sites.map(async (s) => {
+        const [acls, waiting] = await Promise.all([
+          getSafeLineSiteAcl(s.id).catch(() => []),
+          getSafeLineSiteWaiting(s.id).catch(() => null),
+        ]);
+        return {
+          id: s.id,
+          name: s.comment || s.server_names[0] || `Situs #${s.id}`,
+          domains: s.server_names,
+          mode: s.mode,
+          acl_enabled: s.acl_enabled,
+          acls,
+          waiting,
+        };
+      })
+    );
+
+    return NextResponse.json(
+      {
+        sites: siteConfigs,
+        aclLogs: logs.aclLogs,
+        waitingLogs: logs.waitingLogs,
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (error) {
+    return NextResponse.json(
+      {
+        error: "Gagal memuat konfigurasi HTTP Flood (Rate Limiting & Waiting Room)",
+        detail: error instanceof Error ? error.message : String(error),
+      },
+      { status: 502 }
+    );
+  }
+}

@@ -6,7 +6,11 @@ import { usePathname } from "next/navigation";
 import {
   Activity,
   Bot,
+  ChevronDown,
+  ChevronRight,
+  Clock,
   FileText,
+  Gauge,
   Globe,
   KeyRound,
   LogOut,
@@ -15,6 +19,7 @@ import {
   ShieldAlert,
   Sliders,
   Users,
+  Waves,
 } from "lucide-react";
 import { useWaf } from "@/context/WafContext";
 import EventDetailModal from "@/components/modals/EventDetailModal";
@@ -33,7 +38,15 @@ const BASE_NAV_ITEMS = [
   { href: "/statistics/security", matchPrefix: "/statistics/security", exactOnly: false, label: "Postur Keamanan", icon: ShieldAlert, adminOnly: false },
   { href: "/events", matchPrefix: "/events", exactOnly: false, label: "Log Serangan", icon: Activity, adminOnly: false },
   { href: "/sites", matchPrefix: "/sites", exactOnly: false, label: "Situs & SSL", icon: Server, adminOnly: false },
-  { href: "/rules", matchPrefix: "/rules", exactOnly: false, label: "Rule & Rate Limit", icon: Sliders, adminOnly: false },
+  { href: "/rules", matchPrefix: "/rules", exactOnly: false, label: "Rule & Grup IP", icon: Sliders, adminOnly: false },
+];
+
+const HTTP_FLOOD_SUBMENU = [
+  { href: "/http-flood/limits", label: "Rate Limiting", icon: Gauge },
+  { href: "/http-flood/waiting-room", label: "Waiting Room", icon: Clock },
+];
+
+const TAIL_NAV_ITEMS = [
   { href: "/bot-defense", matchPrefix: "/bot-defense", exactOnly: false, label: "Bot & Challenge", icon: Bot, adminOnly: false },
   { href: "/reports", matchPrefix: "/reports", exactOnly: false, label: "Laporan & Audit", icon: FileText, adminOnly: false },
   { href: "/users", matchPrefix: "/users", exactOnly: false, label: "Pengguna & Sesi", icon: Users, adminOnly: true },
@@ -78,6 +91,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   const [clockText, setClockText] = useState("--:--:--");
   const [pwdOpen, setPwdOpen] = useState(false);
+  const [httpFloodOpen, setHttpFloodOpen] = useState(true);
 
   useEffect(() => {
     const tick = () => setClockText(formatWibClock(new Date().toISOString()));
@@ -86,22 +100,36 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     return () => clearInterval(timer);
   }, []);
 
-  const navItems = BASE_NAV_ITEMS.filter(
+  const tailItems = TAIL_NAV_ITEMS.filter(
     (item) => !item.adminOnly || userRole === "admin"
   );
 
-  const isNavActive = (item: (typeof BASE_NAV_ITEMS)[number]) => {
+  const isNavActive = (item: { href: string; matchPrefix: string; exactOnly: boolean }) => {
     if (item.href === "/statistics" && pathname === "/") return true;
     if (item.exactOnly) return pathname === item.href;
     return pathname.startsWith(item.matchPrefix);
   };
 
-  const activeItem =
-    navItems.find((item) => isNavActive(item)) || navItems[0];
+  const isHttpFloodActive = pathname.startsWith("/http-flood");
+
+  const activeTitle =
+    HTTP_FLOOD_SUBMENU.find((s) => pathname.startsWith(s.href))?.label ||
+    [...BASE_NAV_ITEMS, ...tailItems].find((item) => isNavActive(item))?.label ||
+    "Statistik & Peta";
+
+  const flatMobileItems = [
+    ...BASE_NAV_ITEMS.map((i) => ({ href: i.href, label: i.label, icon: i.icon })),
+    ...HTTP_FLOOD_SUBMENU.map((s) => ({
+      href: s.href,
+      label: `HTTP Flood · ${s.label}`,
+      icon: s.icon,
+    })),
+    ...tailItems.map((i) => ({ href: i.href, label: i.label, icon: i.icon })),
+  ];
 
   return (
     <div className="min-h-screen bg-[#060b16] text-[#f1f5f9] flex flex-col lg:flex-row">
-      <aside className="hidden lg:flex lg:w-[236px] lg:flex-col lg:shrink-0 border-r border-[#1a2b4c] bg-[#091122] p-4 justify-between">
+      <aside className="hidden lg:flex lg:w-[244px] lg:flex-col lg:shrink-0 border-r border-[#1a2b4c] bg-[#091122] p-4 justify-between">
         <div className="space-y-5">
           <div>
             <Link href="/statistics" className="flex items-center gap-2 text-[#38bdf8]">
@@ -116,7 +144,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <nav aria-label="Menu utama WAF" className="space-y-1">
-            {navItems.map((item) => {
+            {BASE_NAV_ITEMS.map((item) => {
               const Icon = item.icon;
               const active = isNavActive(item);
               return (
@@ -124,7 +152,75 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                   key={item.href}
                   href={item.href}
                   aria-current={active ? "page" : undefined}
-                  className={`w-full min-h-[42px] flex items-center gap-2.5 rounded-md px-3 text-xs font-semibold transition-colors ${
+                  className={`w-full min-h-[40px] flex items-center gap-2.5 rounded-md px-3 text-xs font-semibold transition-colors ${
+                    active
+                      ? "bg-[#0d2238] text-[#38bdf8] border border-[#1e4976]"
+                      : "text-[#cbd5e1] hover:bg-[#13203b] border border-transparent"
+                  }`}
+                >
+                  <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>{item.label}</span>
+                </Link>
+              );
+            })}
+
+            {/* HTTP Flood Group + Submenu */}
+            <div className="pt-0.5">
+              <button
+                type="button"
+                aria-expanded={httpFloodOpen}
+                onClick={() => setHttpFloodOpen((v) => !v)}
+                className={`w-full min-h-[40px] flex items-center justify-between gap-2 rounded-md px-3 text-xs font-semibold transition-colors ${
+                  isHttpFloodActive
+                    ? "bg-[#0d2238]/70 text-[#38bdf8] border border-[#1e4976]"
+                    : "text-[#cbd5e1] hover:bg-[#13203b] border border-transparent"
+                }`}
+              >
+                <span className="flex items-center gap-2.5">
+                  <Waves className="h-4 w-4 shrink-0" aria-hidden="true" />
+                  <span>HTTP Flood</span>
+                </span>
+                {httpFloodOpen ? (
+                  <ChevronDown className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                ) : (
+                  <ChevronRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                )}
+              </button>
+
+              {httpFloodOpen && (
+                <div className="mt-1 ml-3 pl-3 border-l border-[#1a2b4c] space-y-1">
+                  {HTTP_FLOOD_SUBMENU.map((sub) => {
+                    const SubIcon = sub.icon;
+                    const active = pathname.startsWith(sub.href);
+                    return (
+                      <Link
+                        key={sub.href}
+                        href={sub.href}
+                        aria-current={active ? "page" : undefined}
+                        className={`w-full min-h-[36px] flex items-center gap-2 rounded-md px-2.5 text-xs font-medium transition-colors ${
+                          active
+                            ? "bg-[#0d2238] text-[#38bdf8] border border-[#1e4976]"
+                            : "text-[#cbd5e1] hover:bg-[#13203b] border border-transparent"
+                        }`}
+                      >
+                        <SubIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                        <span>{sub.label}</span>
+                      </Link>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            {tailItems.map((item) => {
+              const Icon = item.icon;
+              const active = isNavActive(item);
+              return (
+                <Link
+                  key={item.href}
+                  href={item.href}
+                  aria-current={active ? "page" : undefined}
+                  className={`w-full min-h-[40px] flex items-center gap-2.5 rounded-md px-3 text-xs font-semibold transition-colors ${
                     active
                       ? "bg-[#0d2238] text-[#38bdf8] border border-[#1e4976]"
                       : "text-[#cbd5e1] hover:bg-[#13203b] border border-transparent"
@@ -185,7 +281,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
                 <h1 className="text-base font-bold tracking-tight text-[#f1f5f9]">
-                  {activeItem.label}
+                  {activeTitle}
                 </h1>
                 <span className="rounded bg-[#0d2238] border border-[#1e4976] px-2 py-0.5 font-mono text-[11px] text-[#38bdf8]">
                   DEV · 10.10.114.65:3010
@@ -317,9 +413,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             aria-label="Navigasi mobile"
             className="flex lg:hidden gap-1.5 overflow-x-auto pb-1"
           >
-            {navItems.map((item) => {
+            {flatMobileItems.map((item) => {
               const Icon = item.icon;
-              const active = isNavActive(item);
+              const active =
+                pathname === item.href ||
+                (item.href === "/statistics" && pathname === "/");
               return (
                 <Link
                   key={item.href}

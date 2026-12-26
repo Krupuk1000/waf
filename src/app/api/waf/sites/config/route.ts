@@ -124,6 +124,32 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
+    if (op === "acl-update") {
+      const aclId = Number(body?.aclId);
+      const list = await getSafeLineSiteAcl(siteId);
+      const target = list.find((a) => a.id === aclId);
+      if (!target) {
+        return NextResponse.json({ error: "Rule ACL tidak ditemukan" }, { status: 404 });
+      }
+      await updateSafeLineSiteAcl(siteId, aclId, {
+        ...target,
+        name: String(body?.name ?? target.name).trim() || target.name,
+        period: Math.max(1, Number(body?.period ?? target.period)),
+        count: Math.max(1, Number(body?.count ?? target.count)),
+        block_min: Math.max(1, Number(body?.block_min ?? target.block_min)),
+        action: String(body?.action ?? target.action),
+        enabled: body?.enabled !== undefined ? Boolean(body.enabled) : target.enabled,
+      });
+      await appendAuditEntry({
+        actor: session.user,
+        action: "ACL_UPDATE",
+        target: `site:${siteId}/acl:${aclId}`,
+        detail: `Updated ACL "${target.name}" (${body?.count ?? target.count} req / ${body?.period ?? target.period}s)`,
+        status: "success",
+      });
+      return NextResponse.json({ ok: true });
+    }
+
     if (op === "acl-delete") {
       const aclId = Number(body?.aclId);
       await deleteSafeLineSiteAcl(siteId, aclId);
