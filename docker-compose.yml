@@ -1,0 +1,34 @@
+services:
+  waf:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: rsmm-waf-command-center:latest
+    container_name: rsmm-waf-command-center
+    restart: unless-stopped
+    ports:
+      - "3010:3010"
+    volumes:
+      - ./data:/app/data
+    environment:
+      - NODE_ENV=production
+      - PORT=3010
+      - HOSTNAME=0.0.0.0
+      - WAF_DATA_DIR=/app/data
+      - SAFELINE_URL=${SAFELINE_URL:-https://10.10.10.52:9443}
+      - SAFELINE_API_TOKEN=${SAFELINE_API_TOKEN}
+      - WAZUH_INDEXER_URL=${WAZUH_INDEXER_URL:-https://wazuh.indexer:9200}
+      - WAZUH_INDEXER_USER=${WAZUH_INDEXER_USER:-admin}
+      - WAZUH_INDEXER_PASS=${WAZUH_INDEXER_PASS:-SecretPassword}
+      - WAF_ADMIN_USER=${WAF_ADMIN_USER:-admin}
+      - WAF_ADMIN_PASS=${WAF_ADMIN_PASS:-S3m3ru114bgr}
+      - WAF_SESSION_SECRET=${WAF_SESSION_SECRET:-rsmm-waf-session-secret-change-me}
+      - TARGET_SERVER_LABEL=${TARGET_SERVER_LABEL:-Bogor · RSMM Gateway}
+      - TARGET_LAT=${TARGET_LAT:--6.5971}
+      - TARGET_LON=${TARGET_LON:-106.8060}
+    networks:
+      - wazuh_default
+
+networks:
+  wazuh_default:
+    external: true

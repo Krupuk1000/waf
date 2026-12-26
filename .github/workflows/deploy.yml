@@ -1,0 +1,71 @@
+name: CI/CD WAF Command Center (Dev 10.10.114.65:3010)
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+  workflow_dispatch:
+
+jobs:
+  verify:
+    name: Typecheck & Production Build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: TypeScript typecheck
+        run: npm run typecheck
+
+      - name: Next.js production build
+        run: npm run build
+
+  deploy-dev:
+    name: Deploy Dev to 10.10.114.65:3010
+    needs: verify
+    if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+    runs-on: self-hosted
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Sync application to /home/sirs/waf
+        run: |
+          mkdir -p /home/sirs/waf/data
+          rsync -av --delete \
+            --exclude='node_modules' \
+            --exclude='.next' \
+            --exclude='.env*' \
+            --exclude='data/' \
+            --exclude='.git' \
+            ./ /home/sirs/waf/
+
+      - name: Stop legacy threat-map if occupying port 3010
+        run: |
+          if docker ps -q -f "name=^cyber-threat-map$" | grep -q .; then
+            docker stop cyber-threat-map || true
+          fi
+
+      - name: Build and restart WAF container
+        run: |
+          cd /home/sirs/waf
+          docker compose build
+          docker compose up -d --remove-orphans
+
+      - name: Prune dangling Docker images
+        run: docker image prune -f
+
+      - name: Verify health endpoint
+        run: |
+          sleep 3
+          curl -fsS http://127.0.0.1:3010/api/health

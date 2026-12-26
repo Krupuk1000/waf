@@ -1,0 +1,88 @@
+import https from "node:https";
+import { getAlertSettings } from "./store";
+
+export async function sendAlertNotification(
+  title: string,
+  lines: string[]
+): Promise<{ ok: boolean; error?: string }> {
+  const settings = await getAlertSettings();
+  const message = `🛡️ *RSMM WAF Command Center*\n*${title}*\n${lines.join("\n")}`;
+
+  const errors: string[] = [];
+
+  if (
+    settings.telegramEnabled &&
+    settings.telegramBotToken &&
+    settings.telegramChatId
+  ) {
+    try {
+      await postJson(
+        `https://api.telegram.org/bot${settings.telegramBotToken}/sendMessage`,
+        {
+          chat_id: settings.telegramChatId,
+          text: message,
+          parse_mode: "Markdown",
+          disable_web_page_preview: true,
+        }
+      );
+    } catch (err) {
+      errors.push(`Telegram: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  if (settings.webhookUrl) {
+    try {
+      await postJson(settings.webhookUrl, {
+        source: "rsmm-waf-command-center",
+        title,
+        lines,
+        timestamp: new Date().toISOString(),
+      });
+    } catch (err) {
+      errors.push(`Webhook: ${err instanceof Error ? err.message : String(err)}`);
+    }
+  }
+
+  return errors.length > 0 ? { ok: false, error: errors.join("; ") } : { ok: true };
+}
+
+function postJson(urlStr: string, body: unknown): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const url = new URL(urlStr);
+    const payload = JSON.stringify(body);
+    const req = https.request(
+      {
+        hostname: url.hostname,
+        port: url.port || 443,
+        path: `${url.pathname}${url.search}`,
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": Buffer.byteLength(payload),
+        },
+        timeout: 6000,
+      },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on("data", (c) => chunks.push(c));
+        res.on("end", () => {
+          if (!res.statusCode || res.statusCode >= 400) {
+            reject(
+              new Error(
+                `HTTP ${res.statusCode}: ${Buffer.concat(chunks)
+                  .toString("utf8")
+                  .slice(0, 160)}`
+              )
+            );
+            return;
+          }
+          resolve();
+        });
+      }
+    );
+    req.on("timeout", () => req.destroy(new Error("Request timeout")));
+    req.on("error", reject);
+    req.write(payload);
+    req.end();
+  });
+}
