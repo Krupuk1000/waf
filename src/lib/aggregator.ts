@@ -85,7 +85,11 @@ const EMPTY_POSTURE: SecurityPostureSummary = {
 export function formatRuleLabel(ruleId?: string): string {
   if (!ruleId) return "Aturan Tidak Diketahui";
   const cleaned = ruleId.replace(/^\/+/, "");
-  return RULE_LABELS[ruleId] || RULE_LABELS[cleaned] || cleaned;
+  return (
+    RULE_LABELS[ruleId] ||
+    RULE_LABELS[cleaned] ||
+    translateSafeLineText(cleaned, "Aturan WAF")
+  );
 }
 
 export function toUnixSeconds(ts: number): number {
@@ -143,13 +147,20 @@ export async function syncSafeLineRecordsIfNeeded(force = false): Promise<{
   if (!force && nowSec - lastSyncEpoch < 20 && cached.records.length > 0) {
     return {
       lastSyncAt: cached.lastSyncAt,
-      records: cached.records.map((r) => ({
-        ...r,
-        province: translateSafeLineText(r.province, ""),
-        city: translateSafeLineText(r.city, ""),
-        asn_org: translateSafeLineAsn(r.asn, r.asn_org),
-        reason: translateSafeLineText(r.reason, "Terdeteksi WAF"),
-      })),
+      records: cached.records.map((r) => {
+        const cleanRuleId = (r.rule_id || "").replace(/^\/+/, "");
+        return {
+          ...r,
+          province: translateSafeLineText(r.province, ""),
+          city: translateSafeLineText(r.city, ""),
+          asn_org: translateSafeLineAsn(r.asn, r.asn_org),
+          reason: translateSafeLineText(r.reason, "Terdeteksi WAF"),
+          policy_name: translateSafeLineText(r.policy_name, r.policy_name),
+          rule_id: cleanRuleId
+            ? translateSafeLineText(cleanRuleId, cleanRuleId)
+            : r.rule_id,
+        };
+      }),
     };
   }
 

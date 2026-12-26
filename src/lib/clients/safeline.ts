@@ -93,6 +93,7 @@ function requestSafeLine<T = any>(
 }
 
 function sanitizeRecord(r: SafeLineRecord): SafeLineRecord {
+  const cleanRuleId = (r.rule_id || "").replace(/^\/+/, "");
   return {
     ...r,
     province: translateSafeLineText(r.province, ""),
@@ -100,6 +101,9 @@ function sanitizeRecord(r: SafeLineRecord): SafeLineRecord {
     asn_org: translateSafeLineAsn(r.asn, r.asn_org),
     reason: translateSafeLineText(r.reason, "Terdeteksi WAF"),
     policy_name: translateSafeLineText(r.policy_name, r.policy_name),
+    rule_id: cleanRuleId
+      ? translateSafeLineText(cleanRuleId, cleanRuleId)
+      : r.rule_id,
   };
 }
 
