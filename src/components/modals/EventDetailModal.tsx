@@ -79,7 +79,12 @@ export default function EventDetailModal({
       });
       const json = await res.json();
       if (!res.ok) {
-        setFeedback({ type: "error", text: json?.error || `HTTP ${res.status}` });
+        setFeedback({
+          type: "error",
+          text: json?.detail
+            ? `${json?.error || "Gagal"}: ${json.detail}`
+            : json?.error || `HTTP ${res.status}`,
+        });
         return;
       }
       setFeedback({
@@ -108,7 +113,12 @@ export default function EventDetailModal({
       );
       const json = await res.json();
       if (!res.ok) {
-        setFeedback({ type: "error", text: json?.error || `HTTP ${res.status}` });
+        setFeedback({
+          type: "error",
+          text: json?.detail
+            ? `${json?.error || "Gagal"}: ${json.detail}`
+            : json?.error || `HTTP ${res.status}`,
+        });
         return;
       }
       setFeedback({

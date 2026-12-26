@@ -13,9 +13,9 @@ import {
   getSafeLineSites,
   getSafeLineSkynet,
   setSafeLineSkynetSwitch,
+  switchSafeLinePolicy,
   updateSafeLineGlobalSemantics,
   updateSafeLineIPGroup,
-  updateSafeLinePolicy,
 } from "@/lib/clients/safeline";
 import {
   appendAuditEntry,
@@ -222,7 +222,7 @@ export async function POST(request: NextRequest) {
       if (!found) {
         return NextResponse.json({ error: "Policy tidak ditemukan" }, { status: 404 });
       }
-      await updateSafeLinePolicy({ ...found, is_enabled: enabled });
+      await switchSafeLinePolicy(policyId, enabled);
       await appendAuditEntry({
         actor: session.user,
         action: "WAF_TOGGLE_POLICY",

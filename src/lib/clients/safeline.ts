@@ -310,12 +310,21 @@ export async function createSafeLinePolicy(payload: {
     name: payload.name,
     action: payload.action,
     pattern: payload.pattern,
+    auth_source_ids: [],
     is_enabled: payload.is_enabled ?? true,
     log: true,
     monitor: false,
-    expire: 0,
-    level: 0,
-    negate: false,
+    insert_position: "first",
+  });
+}
+
+export async function switchSafeLinePolicy(
+  id: number,
+  is_enabled: boolean
+): Promise<unknown> {
+  return requestSafeLine("PUT", "/api/open/policy/switch", {
+    id,
+    is_enabled,
   });
 }
 
