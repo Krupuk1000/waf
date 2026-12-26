@@ -2,6 +2,7 @@ import { getCountryCode, normalizeCountryName } from "./geo/countryCodes";
 import { translateSafeLineAsn, translateSafeLineText } from "./i18n/safelineTranslate";
 import {
   getSafeLineAdvanceStats,
+  getSafeLineRecordDetail,
   getSafeLineRecordsPage,
   getSafeLineSites,
   getSafeLineSystem,
@@ -158,6 +159,30 @@ export async function syncSafeLineRecordsIfNeeded(force = false): Promise<{
     }
     lastSyncEpoch = nowSec;
     if (fetched.length > 0) {
+      const existingById = new Map(
+        cached.records.map((r) => [r.event_id, r])
+      );
+      const needsDetail = fetched
+        .filter((r) => {
+          const prev = existingById.get(r.event_id);
+          return !r.req_header && !(prev && prev.req_header);
+        })
+        .slice(0, 15);
+      if (needsDetail.length > 0) {
+        const details = await Promise.allSettled(
+          needsDetail.map((r) => getSafeLineRecordDetail(r.event_id))
+        );
+        const detailMap = new Map<string, SafeLineRecord>();
+        details.forEach((res) => {
+          if (res.status === "fulfilled" && res.value) {
+            detailMap.set(res.value.event_id, res.value);
+          }
+        });
+        for (let i = 0; i < fetched.length; i++) {
+          const d = detailMap.get(fetched[i].event_id);
+          if (d) fetched[i] = { ...fetched[i], ...d };
+        }
+      }
       return await mergeAndSaveRecords(fetched);
     }
     return cached;
@@ -321,9 +346,11 @@ export async function buildWafOverview(params: {
       slJa4Map.set(r.ja4_fingerprint, jEntry);
     }
 
-    const { os, browser } = parseUserAgent(r.req_header);
-    osMap.set(os, (osMap.get(os) || 0) + 1);
-    browserMap.set(browser, (browserMap.get(browser) || 0) + 1);
+    if (r.req_header) {
+      const { os, browser } = parseUserAgent(r.req_header);
+      osMap.set(os, (osMap.get(os) || 0) + 1);
+      browserMap.set(browser, (browserMap.get(browser) || 0) + 1);
+    }
 
     const epKey = `${r.host || "-"}|${r.url_path || "/"}`;
     const epEntry = slEndpointMap.get(epKey) || {

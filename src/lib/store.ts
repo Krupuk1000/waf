@@ -71,7 +71,13 @@ export async function mergeAndSaveRecords(
     if (r.event_id) map.set(r.event_id, r);
   }
   for (const r of incoming) {
-    if (r.event_id) map.set(r.event_id, r);
+    if (!r.event_id) continue;
+    const prev = map.get(r.event_id);
+    if (prev && !r.req_header && prev.req_header) {
+      map.set(r.event_id, { ...prev, ...r, req_header: prev.req_header, req_body: prev.req_body, payload: prev.payload, method: r.method || prev.method, status_code: r.status_code || prev.status_code });
+    } else {
+      map.set(r.event_id, r);
+    }
   }
 
   const merged = Array.from(map.values())
