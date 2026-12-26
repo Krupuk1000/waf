@@ -602,16 +602,23 @@ export async function getSafeLineBotRecords(): Promise<{
     requestSafeLine<any>("GET", "/api/open/records/waiting?page=1&page_size=25").catch(() => ({ data: [] })),
     requestSafeLine<any>("GET", "/api/open/records/acl?page=1&page_size=25").catch(() => ({ data: [] })),
   ]);
-  const sanitizeAclLog = (row: any) => ({
-    ...row,
-    province: translateSafeLineText(row?.province, ""),
-    city: translateSafeLineText(row?.city, ""),
-    reason: translateSafeLineText(row?.reason, row?.reason || "Rate Limit"),
-    site_comment: translateSafeLineText(row?.site_comment, row?.site_comment || ""),
-  });
+  const sanitizeAclLog = (row: any) => {
+    const { site_icon: _omitSiteIcon, ...rest } = row || {};
+    return {
+      ...rest,
+      province: translateSafeLineText(row?.province, ""),
+      city: translateSafeLineText(row?.city, ""),
+      reason: translateSafeLineText(row?.reason, row?.reason || "Rate Limit"),
+      site_comment: translateSafeLineText(row?.site_comment, row?.site_comment || ""),
+    };
+  };
   return {
     challengeLogs: Array.isArray(ch?.data) ? ch.data : [],
     waitingLogs: Array.isArray(wt?.data) ? wt.data : [],
     aclLogs: Array.isArray(acl?.data) ? acl.data.map(sanitizeAclLog) : [],
   };
+}
+
+export async function relieveSafeLineAclRecord(id: number): Promise<unknown> {
+  return requestSafeLine("PUT", "/api/acl/relieve", { ids: [id] });
 }

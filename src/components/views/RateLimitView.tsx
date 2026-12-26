@@ -51,6 +51,8 @@ interface AclLogItem {
   site_server_names?: string[];
   site_comment?: string;
   block_min?: number;
+  status?: number;
+  valid_before?: string;
 }
 
 const RULE_TYPE_LABELS: Record<string, { label: string; color: string }> = {
@@ -304,12 +306,47 @@ export default function RateLimitView() {
     {
       title: "Hasil",
       dataIndex: "result",
-      width: 120,
-      render: (res?: string, r?: AclLogItem) => (
-        <Tag color="red" className="m-0 whitespace-nowrap">
-          {res || "Diblokir"} ({r?.block_min ?? 0} mnt)
-        </Tag>
-      ),
+      width: 170,
+      render: (res?: string, r?: AclLogItem) => {
+        const active = r?.status === 1;
+        return (
+          <Space size={4} style={{ whiteSpace: "nowrap" }}>
+            <Tag color={active ? "red" : "default"} className="m-0 whitespace-nowrap">
+              {active ? `${res || "Diblokir"} (${r?.block_min ?? 0} mnt)` : "Selesai"}
+            </Tag>
+          </Space>
+        );
+      },
+    },
+    {
+      title: "Aksi",
+      key: "relieve",
+      width: 130,
+      render: (_, r) =>
+        r.status === 1 && r.id ? (
+          <Popconfirm
+            title={`Lepas blokir rate limit untuk ${r.ip || "IP ini"}?`}
+            onConfirm={() =>
+              mutate(
+                {
+                  op: "acl-relieve",
+                  siteId: r.site_id ?? 0,
+                  aclLogId: r.id,
+                  ip: r.ip,
+                },
+                `Blokir rate limit untuk ${r.ip || `#${r.id}`} berhasil dilepas.`
+              )
+            }
+          >
+            <Button size="small" type="primary" ghost disabled={busy}>
+              Lepas Blokir
+            </Button>
+          </Popconfirm>
+        ) : (
+          <Text type="secondary" className="text-xs whitespace-nowrap">
+            Nonaktif
+          </Text>
+        ),
     },
   ];
 

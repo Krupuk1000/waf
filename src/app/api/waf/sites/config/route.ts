@@ -5,6 +5,7 @@ import {
   createSafeLineSiteAcl,
   deleteSafeLineSiteAcl,
   getSafeLineSiteAcl,
+  relieveSafeLineAclRecord,
   setSafeLineSiteChallenge,
   updateSafeLineSiteAcl,
   updateSafeLineSiteAclsBulk,
@@ -197,6 +198,22 @@ export async function POST(request: NextRequest) {
         status: "success",
       });
       return NextResponse.json({ ok: true });
+    }
+
+    if (op === "acl-relieve") {
+      const aclLogId = Number(body?.aclLogId);
+      if (!Number.isFinite(aclLogId) || aclLogId <= 0) {
+        return NextResponse.json({ error: "ID log rate-limit tidak valid" }, { status: 400 });
+      }
+      await relieveSafeLineAclRecord(aclLogId);
+      await appendAuditEntry({
+        actor: session.user,
+        action: "ACL_RELIEVE",
+        target: `acl-record:${aclLogId}`,
+        detail: `Relieved rate-limit block #${aclLogId}${body?.ip ? ` (${String(body.ip)})` : ""}`,
+        status: "success",
+      });
+      return NextResponse.json({ ok: true, id: aclLogId });
     }
 
     return NextResponse.json({ error: "Operasi tidak dikenal" }, { status: 400 });
