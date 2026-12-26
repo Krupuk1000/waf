@@ -1,21 +1,9 @@
-import fs from "node:fs/promises";
-import path from "node:path";
 import crypto from "node:crypto";
+import { ensureWafSchema } from "./db/schema";
+import { getPgPool, isPostgresConfigured } from "./db/pool";
 import type { AlertSettings, AuditEntry, SafeLineRecord } from "./types";
 
-const DATA_DIR =
-  process.env.WAF_DATA_DIR || path.join(process.cwd(), "data");
-const RECORDS_FILE = path.join(DATA_DIR, "records-cache.json");
-const AUDIT_FILE = path.join(DATA_DIR, "audit-log.json");
-const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
-
-const MAX_PERSISTED_RECORDS = 15000;
-const MAX_AUDIT_ENTRIES = 500;
-
-interface RecordsCacheFile {
-  lastSyncAt: string | null;
-  records: SafeLineRecord[];
-}
+const MAX_CACHE_RECORDS = 15000;
 
 const DEFAULT_SETTINGS: AlertSettings = {
   telegramEnabled: false,
@@ -29,91 +17,190 @@ const DEFAULT_SETTINGS: AlertSettings = {
   syncIntervalSeconds: 30,
 };
 
-async function ensureDir(): Promise<void> {
-  await fs.mkdir(DATA_DIR, { recursive: true });
-}
-
-async function readJsonSafe<T>(filePath: string, fallback: T): Promise<T> {
-  try {
-    const raw = await fs.readFile(filePath, "utf8");
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
+export async function getCachedRecords(): Promise<{
+  lastSyncAt: string | null;
+  records: SafeLineRecord[];
+}> {
+  if (!isPostgresConfigured()) {
+    return { lastSyncAt: null, records: [] };
   }
-}
+  await ensureWafSchema();
+  const pool = getPgPool();
 
-async function writeJsonAtomic(filePath: string, data: unknown): Promise<void> {
-  await ensureDir();
-  const tmpPath = `${filePath}.${crypto.randomBytes(4).toString("hex")}.tmp`;
-  await fs.writeFile(tmpPath, JSON.stringify(data, null, 2), "utf8");
-  await fs.rename(tmpPath, filePath);
-}
+  const [rowsRes, syncRes] = await Promise.all([
+    pool.query<SafeLineRecord>(
+      `SELECT
+         event_id, site_uuid, src_ip, socket_ip, protocol, host, url_path, dst_port,
+         country, province, city, lng, lat, asn, asn_org, risk_level, action,
+         rule_id, policy_name, ja4_fingerprint, created_at::bigint AS created_at,
+         method, query_string, status_code, req_header, req_body, rsp_header,
+         rsp_body, payload, location, decode_path, website, attack_type, module, reason
+       FROM waf_records
+       ORDER BY created_at DESC
+       LIMIT $1`,
+      [MAX_CACHE_RECORDS]
+    ),
+    pool.query<{ last_sync: string | null }>(
+      `SELECT MAX(synced_at)::text AS last_sync FROM waf_records`
+    ),
+  ]);
 
-let inMemoryRecords: RecordsCacheFile | null = null;
-
-export async function getCachedRecords(): Promise<RecordsCacheFile> {
-  if (inMemoryRecords) return inMemoryRecords;
-  const loaded = await readJsonSafe<RecordsCacheFile>(RECORDS_FILE, {
-    lastSyncAt: null,
-    records: [],
-  });
-  inMemoryRecords = loaded;
-  return loaded;
+  return {
+    lastSyncAt: syncRes.rows[0]?.last_sync || null,
+    records: rowsRes.rows.map((r) => ({
+      ...r,
+      created_at: Number(r.created_at || 0),
+    })),
+  };
 }
 
 export async function mergeAndSaveRecords(
   incoming: SafeLineRecord[]
-): Promise<RecordsCacheFile> {
-  const existing = await getCachedRecords();
-  const map = new Map<string, SafeLineRecord>();
-
-  for (const r of existing.records) {
-    if (r.event_id) map.set(r.event_id, r);
+): Promise<{ lastSyncAt: string | null; records: SafeLineRecord[] }> {
+  if (!isPostgresConfigured()) {
+    return { lastSyncAt: new Date().toISOString(), records: incoming };
   }
-  for (const r of incoming) {
-    if (!r.event_id) continue;
-    const prev = map.get(r.event_id);
-    if (prev && !r.req_header && prev.req_header) {
-      map.set(r.event_id, { ...prev, ...r, req_header: prev.req_header, req_body: prev.req_body, payload: prev.payload, method: r.method || prev.method, status_code: r.status_code || prev.status_code });
-    } else {
-      map.set(r.event_id, r);
+  await ensureWafSchema();
+  const pool = getPgPool();
+
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    for (const r of incoming) {
+      if (!r.event_id) continue;
+      await client.query(
+        `INSERT INTO waf_records (
+           event_id, site_uuid, src_ip, socket_ip, protocol, host, url_path, dst_port,
+           country, province, city, lng, lat, asn, asn_org, risk_level, action,
+           rule_id, policy_name, ja4_fingerprint, created_at, method, query_string,
+           status_code, req_header, req_body, rsp_header, rsp_body, payload,
+           location, decode_path, website, attack_type, module, reason, synced_at
+         ) VALUES (
+           $1, $2, $3, $4, $5, $6, $7, $8,
+           $9, $10, $11, $12, $13, $14, $15, $16, $17,
+           $18, $19, $20, $21, $22, $23,
+           $24, $25, $26, $27, $28, $29,
+           $30, $31, $32, $33, $34, $35, NOW()
+         )
+         ON CONFLICT (event_id) DO UPDATE SET
+           province = EXCLUDED.province,
+           city = EXCLUDED.city,
+           asn_org = EXCLUDED.asn_org,
+           reason = EXCLUDED.reason,
+           action = EXCLUDED.action,
+           method = COALESCE(NULLIF(EXCLUDED.method, ''), waf_records.method),
+           status_code = CASE WHEN EXCLUDED.status_code > 0 THEN EXCLUDED.status_code ELSE waf_records.status_code END,
+           req_header = COALESCE(NULLIF(EXCLUDED.req_header, ''), waf_records.req_header),
+           req_body = COALESCE(NULLIF(EXCLUDED.req_body, ''), waf_records.req_body),
+           payload = COALESCE(NULLIF(EXCLUDED.payload, ''), waf_records.payload),
+           location = COALESCE(NULLIF(EXCLUDED.location, ''), waf_records.location),
+           synced_at = NOW()`,
+        [
+          r.event_id,
+          String(r.site_uuid || ""),
+          r.src_ip || "",
+          r.socket_ip || "",
+          Number(r.protocol || 1),
+          r.host || "",
+          r.url_path || "/",
+          Number(r.dst_port || 443),
+          r.country || "",
+          r.province || "",
+          r.city || "",
+          String(r.lng || ""),
+          String(r.lat || ""),
+          String(r.asn || ""),
+          r.asn_org || "",
+          Number(r.risk_level || 0),
+          Number(r.action || 0),
+          r.rule_id || "",
+          r.policy_name || "",
+          r.ja4_fingerprint || "",
+          Number(r.created_at || 0),
+          r.method || "",
+          r.query_string || "",
+          Number(r.status_code || 0),
+          r.req_header || "",
+          r.req_body || "",
+          r.rsp_header || "",
+          r.rsp_body || "",
+          r.payload || "",
+          r.location || "",
+          r.decode_path || "",
+          r.website || "",
+          Number(r.attack_type || 0),
+          r.module || "",
+          r.reason || "",
+        ]
+      );
     }
+    await client.query("COMMIT");
+  } catch (err) {
+    await client.query("ROLLBACK");
+    throw err;
+  } finally {
+    client.release();
   }
 
-  const merged = Array.from(map.values())
-    .sort((a, b) => Number(b.created_at || 0) - Number(a.created_at || 0))
-    .slice(0, MAX_PERSISTED_RECORDS);
-
-  const next: RecordsCacheFile = {
-    lastSyncAt: new Date().toISOString(),
-    records: merged,
-  };
-  inMemoryRecords = next;
-  await writeJsonAtomic(RECORDS_FILE, next);
-  return next;
+  return getCachedRecords();
 }
 
 export async function getAuditLog(): Promise<AuditEntry[]> {
-  return readJsonSafe<AuditEntry[]>(AUDIT_FILE, []);
+  if (!isPostgresConfigured()) return [];
+  await ensureWafSchema();
+  const pool = getPgPool();
+  const { rows } = await pool.query<AuditEntry>(
+    `SELECT id::text, timestamp::text, actor, action, target, detail, status
+     FROM waf_audit_logs
+     ORDER BY timestamp DESC
+     LIMIT 300`
+  );
+  return rows;
 }
 
 export async function appendAuditEntry(
-  entry: Omit<AuditEntry, "id" | "timestamp">
+  entry: Omit<AuditEntry, "id" | "timestamp"> & { ipAddress?: string }
 ): Promise<AuditEntry> {
-  const list = await getAuditLog();
-  const full: AuditEntry = {
-    id: crypto.randomUUID(),
-    timestamp: new Date().toISOString(),
-    ...entry,
+  const id = crypto.randomUUID();
+  const timestamp = new Date().toISOString();
+  if (!isPostgresConfigured()) {
+    return { id, timestamp, ...entry };
+  }
+  await ensureWafSchema();
+  const pool = getPgPool();
+  await pool.query(
+    `INSERT INTO waf_audit_logs (id, timestamp, actor, action, target, detail, status, ip_address)
+     VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+    [
+      id,
+      timestamp,
+      entry.actor,
+      entry.action,
+      entry.target,
+      entry.detail,
+      entry.status,
+      entry.ipAddress || null,
+    ]
+  );
+  return {
+    id,
+    timestamp,
+    actor: entry.actor,
+    action: entry.action,
+    target: entry.target,
+    detail: entry.detail,
+    status: entry.status,
   };
-  const next = [full, ...list].slice(0, MAX_AUDIT_ENTRIES);
-  await writeJsonAtomic(AUDIT_FILE, next);
-  return full;
 }
 
 export async function getAlertSettings(): Promise<AlertSettings> {
-  const saved = await readJsonSafe<Partial<AlertSettings>>(SETTINGS_FILE, {});
-  return { ...DEFAULT_SETTINGS, ...saved };
+  if (!isPostgresConfigured()) return DEFAULT_SETTINGS;
+  await ensureWafSchema();
+  const pool = getPgPool();
+  const { rows } = await pool.query<{ value: Partial<AlertSettings> }>(
+    `SELECT value FROM waf_settings WHERE key = 'alert_settings'`
+  );
+  return { ...DEFAULT_SETTINGS, ...(rows[0]?.value || {}) };
 }
 
 export async function saveAlertSettings(
@@ -128,6 +215,15 @@ export async function saveAlertSettings(
       Math.min(300, Number(patch.syncIntervalSeconds ?? current.syncIntervalSeconds))
     ),
   };
-  await writeJsonAtomic(SETTINGS_FILE, next);
+  if (isPostgresConfigured()) {
+    await ensureWafSchema();
+    const pool = getPgPool();
+    await pool.query(
+      `INSERT INTO waf_settings (key, value, updated_at)
+       VALUES ('alert_settings', $1::jsonb, NOW())
+       ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, updated_at = NOW()`,
+      [JSON.stringify(next)]
+    );
+  }
   return next;
 }

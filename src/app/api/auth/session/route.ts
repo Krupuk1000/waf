@@ -8,6 +8,8 @@ export async function GET() {
   return NextResponse.json({
     authenticated: Boolean(session),
     user: session?.user || null,
+    displayName: session?.displayName || null,
     role: session?.role || null,
+    sessionId: session?.sessionId || null,
   });
 }

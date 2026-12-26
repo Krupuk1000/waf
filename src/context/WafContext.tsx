@@ -8,12 +8,20 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { useRouter } from "next/navigation";
+import type { UserRole } from "@/lib/auth";
 import type {
   DataSourceFilter,
   TimeWindow,
   UnifiedFeedEvent,
   WafOverviewResponse,
 } from "@/lib/types";
+
+export interface ClientSessionInfo {
+  user: string;
+  displayName: string;
+  role: UserRole;
+}
 
 interface WafContextValue {
   windowRange: TimeWindow;
@@ -34,6 +42,8 @@ interface WafContextValue {
   newEventIds: Set<string>;
   fetchData: (isBackground?: boolean, forceSync?: boolean) => Promise<void>;
   adminUser: string | null;
+  displayName: string;
+  userRole: UserRole;
   setAdminUser: (u: string | null) => void;
   openLogin: () => void;
   logout: () => Promise<void>;
@@ -45,7 +55,14 @@ interface WafContextValue {
 
 const WafContext = createContext<WafContextValue | null>(null);
 
-export function WafProvider({ children }: { children: React.ReactNode }) {
+export function WafProvider({
+  children,
+  initialSession,
+}: {
+  children: React.ReactNode;
+  initialSession: ClientSessionInfo;
+}) {
+  const router = useRouter();
   const [windowRange, setWindowRange] = useState<TimeWindow>("24h");
   const [selectedSite, setSelectedSite] = useState<string>("all");
   const [selectedAgent, setSelectedAgent] = useState<string>("all");
@@ -57,7 +74,9 @@ export function WafProvider({ children }: { children: React.ReactNode }) {
   const [refreshing, setRefreshing] = useState<boolean>(false);
   const [error, setError] = useState<string | null>(null);
   const [newEventIds, setNewEventIds] = useState<Set<string>>(new Set());
-  const [adminUser, setAdminUser] = useState<string | null>(null);
+  const [adminUser, setAdminUser] = useState<string | null>(initialSession.user);
+  const [displayName] = useState<string>(initialSession.displayName);
+  const [userRole] = useState<UserRole>(initialSession.role);
   const [loginOpen, setLoginOpen] = useState<boolean>(false);
   const [selectedEvent, setSelectedEvent] = useState<UnifiedFeedEvent | null>(
     null
@@ -71,15 +90,6 @@ export function WafProvider({ children }: { children: React.ReactNode }) {
     const onChange = (e: MediaQueryListEvent) => setReducedMotion(e.matches);
     mq.addEventListener("change", onChange);
     return () => mq.removeEventListener("change", onChange);
-  }, []);
-
-  useEffect(() => {
-    fetch("/api/auth/session", { cache: "no-store" })
-      .then((r) => (r.ok ? r.json() : null))
-      .then((s) => {
-        if (s?.authenticated) setAdminUser(s.user || "admin");
-      })
-      .catch(() => {});
   }, []);
 
   const fetchData = useCallback(
@@ -99,6 +109,10 @@ export function WafProvider({ children }: { children: React.ReactNode }) {
         const res = await fetch(`/api/waf/overview?${params.toString()}`, {
           cache: "no-store",
         });
+        if (res.status === 401) {
+          router.push("/login");
+          return;
+        }
         const json = await res.json();
         if (!res.ok) {
           throw new Error(json?.detail || json?.error || `HTTP ${res.status}`);
@@ -128,7 +142,7 @@ export function WafProvider({ children }: { children: React.ReactNode }) {
         setRefreshing(false);
       }
     },
-    [windowRange, selectedSite, selectedAgent, sourceFilter]
+    [windowRange, selectedSite, selectedAgent, sourceFilter, router]
   );
 
   useEffect(() => {
@@ -146,9 +160,13 @@ export function WafProvider({ children }: { children: React.ReactNode }) {
   const logout = useCallback(async () => {
     await fetch("/api/auth/logout", { method: "POST" });
     setAdminUser(null);
-  }, []);
+    router.push("/login");
+    router.refresh();
+  }, [router]);
 
-  const openLogin = useCallback(() => setLoginOpen(true), []);
+  const openLogin = useCallback(() => {
+    router.push("/login");
+  }, [router]);
 
   return (
     <WafContext.Provider
@@ -171,6 +189,8 @@ export function WafProvider({ children }: { children: React.ReactNode }) {
         newEventIds,
         fetchData,
         adminUser,
+        displayName,
+        userRole,
         setAdminUser,
         openLogin,
         logout,

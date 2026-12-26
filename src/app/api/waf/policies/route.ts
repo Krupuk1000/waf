@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionFromRequest } from "@/lib/auth";
+import { canOperateWaf, getSessionFromRequest } from "@/lib/auth";
 import {
   appendIPToSafeLineGroup,
   createSafeLineIPGroup,
@@ -67,11 +67,11 @@ export async function GET() {
 }
 
 export async function POST(request: NextRequest) {
-  const session = getSessionFromRequest(request);
-  if (!session) {
+  const session = await getSessionFromRequest(request);
+  if (!session || !canOperateWaf(session.role)) {
     return NextResponse.json(
-      { error: "Login admin diperlukan untuk memodifikasi rule WAF" },
-      { status: 401 }
+      { error: "Hak akses operator/admin diperlukan untuk memodifikasi aturan WAF" },
+      { status: session ? 403 : 401 }
     );
   }
 

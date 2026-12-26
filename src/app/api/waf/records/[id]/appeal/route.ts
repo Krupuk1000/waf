@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionFromRequest } from "@/lib/auth";
+import { canOperateWaf, getSessionFromRequest } from "@/lib/auth";
 import { appealSafeLineRecord } from "@/lib/clients/safeline";
 import { appendAuditEntry } from "@/lib/store";
 
@@ -7,11 +7,11 @@ export async function POST(
   request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
-  const session = getSessionFromRequest(request);
-  if (!session) {
+  const session = await getSessionFromRequest(request);
+  if (!session || !canOperateWaf(session.role)) {
     return NextResponse.json(
-      { error: "Login admin diperlukan untuk menandai False Positive" },
-      { status: 401 }
+      { error: "Hak akses operator/admin diperlukan untuk menandai False Positive" },
+      { status: session ? 403 : 401 }
     );
   }
 

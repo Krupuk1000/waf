@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionFromRequest } from "@/lib/auth";
+import { getSessionFromRequest, isAdminRole } from "@/lib/auth";
 import {
   appendAuditEntry,
   getAlertSettings,
@@ -16,13 +16,13 @@ function maskSecret(val: string): string {
 }
 
 export async function GET(request: NextRequest) {
-  const session = getSessionFromRequest(request);
+  const session = await getSessionFromRequest(request);
   const settings = await getAlertSettings();
 
   return NextResponse.json(
     {
       ...settings,
-      telegramBotToken: session
+      telegramBotToken: isAdminRole(session?.role)
         ? settings.telegramBotToken
         : maskSecret(settings.telegramBotToken),
       authenticated: Boolean(session),
@@ -32,11 +32,11 @@ export async function GET(request: NextRequest) {
 }
 
 export async function POST(request: NextRequest) {
-  const session = getSessionFromRequest(request);
-  if (!session) {
+  const session = await getSessionFromRequest(request);
+  if (!session || !isAdminRole(session.role)) {
     return NextResponse.json(
-      { error: "Login admin diperlukan untuk menyimpan pengaturan alert" },
-      { status: 401 }
+      { error: "Hak akses Admin diperlukan untuk menyimpan pengaturan alert" },
+      { status: session ? 403 : 401 }
     );
   }
 

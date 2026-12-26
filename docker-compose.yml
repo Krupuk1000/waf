@@ -15,6 +15,11 @@ services:
       - PORT=3010
       - HOSTNAME=0.0.0.0
       - WAF_DATA_DIR=/app/data
+      - WAF_PG_HOST=${WAF_PG_HOST:-postgres_db}
+      - WAF_PG_PORT=${WAF_PG_PORT:-5432}
+      - WAF_PG_DATABASE=${WAF_PG_DATABASE:-waf_command_center}
+      - WAF_PG_USER=${WAF_PG_USER:-waf_app}
+      - WAF_PG_PASSWORD=${WAF_PG_PASSWORD}
       - SAFELINE_URL=${SAFELINE_URL:-https://10.10.10.52:9443}
       - SAFELINE_API_TOKEN=${SAFELINE_API_TOKEN}
       - WAZUH_INDEXER_URL=${WAZUH_INDEXER_URL:-https://wazuh.indexer:9200}
@@ -28,7 +33,11 @@ services:
       - TARGET_LON=${TARGET_LON:-106.8060}
     networks:
       - wazuh_default
+      - postgres_net
 
 networks:
   wazuh_default:
     external: true
+  postgres_net:
+    external: true
+    name: postgres-dev_postgres-network

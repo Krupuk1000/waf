@@ -8,16 +8,17 @@ import {
   Bot,
   FileText,
   Globe,
-  Lock,
+  KeyRound,
   LogOut,
   Server,
   Shield,
   ShieldAlert,
   Sliders,
+  Users,
 } from "lucide-react";
 import { useWaf } from "@/context/WafContext";
 import EventDetailModal from "@/components/modals/EventDetailModal";
-import LoginModal from "@/components/modals/LoginModal";
+import ChangePasswordModal from "@/components/modals/ChangePasswordModal";
 import type { DataSourceFilter, TimeWindow } from "@/lib/types";
 
 const WINDOWS: Array<{ value: TimeWindow; label: string }> = [
@@ -27,14 +28,15 @@ const WINDOWS: Array<{ value: TimeWindow; label: string }> = [
   { value: "30d", label: "30 Hari" },
 ];
 
-const NAV_ITEMS = [
-  { href: "/statistics", matchPrefix: "/statistics", exactOnly: true, label: "Statistik & Peta", icon: Globe },
-  { href: "/statistics/security", matchPrefix: "/statistics/security", exactOnly: false, label: "Postur Keamanan", icon: ShieldAlert },
-  { href: "/events", matchPrefix: "/events", exactOnly: false, label: "Log Serangan", icon: Activity },
-  { href: "/sites", matchPrefix: "/sites", exactOnly: false, label: "Situs & SSL", icon: Server },
-  { href: "/rules", matchPrefix: "/rules", exactOnly: false, label: "Rule & Rate Limit", icon: Sliders },
-  { href: "/bot-defense", matchPrefix: "/bot-defense", exactOnly: false, label: "Bot & Challenge", icon: Bot },
-  { href: "/reports", matchPrefix: "/reports", exactOnly: false, label: "Laporan & Audit", icon: FileText },
+const BASE_NAV_ITEMS = [
+  { href: "/statistics", matchPrefix: "/statistics", exactOnly: true, label: "Statistik & Peta", icon: Globe, adminOnly: false },
+  { href: "/statistics/security", matchPrefix: "/statistics/security", exactOnly: false, label: "Postur Keamanan", icon: ShieldAlert, adminOnly: false },
+  { href: "/events", matchPrefix: "/events", exactOnly: false, label: "Log Serangan", icon: Activity, adminOnly: false },
+  { href: "/sites", matchPrefix: "/sites", exactOnly: false, label: "Situs & SSL", icon: Server, adminOnly: false },
+  { href: "/rules", matchPrefix: "/rules", exactOnly: false, label: "Rule & Rate Limit", icon: Sliders, adminOnly: false },
+  { href: "/bot-defense", matchPrefix: "/bot-defense", exactOnly: false, label: "Bot & Challenge", icon: Bot, adminOnly: false },
+  { href: "/reports", matchPrefix: "/reports", exactOnly: false, label: "Laporan & Audit", icon: FileText, adminOnly: false },
+  { href: "/users", matchPrefix: "/users", exactOnly: false, label: "Pengguna & Sesi", icon: Users, adminOnly: true },
 ];
 
 function formatWibClock(iso: string): string {
@@ -67,16 +69,15 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     error,
     fetchData,
     adminUser,
-    setAdminUser,
+    userRole,
     openLogin,
     logout,
     selectedEvent,
     setSelectedEvent,
-    loginOpen,
-    setLoginOpen,
   } = useWaf();
 
   const [clockText, setClockText] = useState("--:--:--");
+  const [pwdOpen, setPwdOpen] = useState(false);
 
   useEffect(() => {
     const tick = () => setClockText(formatWibClock(new Date().toISOString()));
@@ -85,18 +86,21 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     return () => clearInterval(timer);
   }, []);
 
-  const isNavActive = (item: (typeof NAV_ITEMS)[number]) => {
+  const navItems = BASE_NAV_ITEMS.filter(
+    (item) => !item.adminOnly || userRole === "admin"
+  );
+
+  const isNavActive = (item: (typeof BASE_NAV_ITEMS)[number]) => {
     if (item.href === "/statistics" && pathname === "/") return true;
     if (item.exactOnly) return pathname === item.href;
     return pathname.startsWith(item.matchPrefix);
   };
 
   const activeItem =
-    NAV_ITEMS.find((item) => isNavActive(item)) || NAV_ITEMS[0];
+    navItems.find((item) => isNavActive(item)) || navItems[0];
 
   return (
     <div className="min-h-screen bg-[#060b16] text-[#f1f5f9] flex flex-col lg:flex-row">
-      {/* Desktop Navigation Rail */}
       <aside className="hidden lg:flex lg:w-[236px] lg:flex-col lg:shrink-0 border-r border-[#1a2b4c] bg-[#091122] p-4 justify-between">
         <div className="space-y-5">
           <div>
@@ -112,7 +116,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <nav aria-label="Menu utama WAF" className="space-y-1">
-            {NAV_ITEMS.map((item) => {
+            {navItems.map((item) => {
               const Icon = item.icon;
               const active = isNavActive(item);
               return (
@@ -161,6 +165,12 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             </span>
           </div>
           <div className="flex items-center justify-between">
+            <span className="text-[#cbd5e1]">PostgreSQL DB</span>
+            <span className="font-mono font-semibold text-[#34d399]">
+              waf_db
+            </span>
+          </div>
+          <div className="flex items-center justify-between">
             <span className="text-[#cbd5e1]">Histori Sync</span>
             <span className="font-mono text-[#38bdf8]">
               {(data?.summary.syncedRecordsCount ?? 0).toLocaleString("id-ID")}
@@ -169,7 +179,6 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </div>
       </aside>
 
-      {/* Main Content Shell */}
       <div className="flex-1 min-w-0 flex flex-col">
         <header className="border-b border-[#1a2b4c] bg-[#091122] px-4 py-3 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-3">
@@ -280,26 +289,27 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
                 {refreshing ? "Sinkron..." : "Sinkron"}
               </button>
 
-              {adminUser ? (
-                <button
-                  type="button"
-                  onClick={logout}
-                  className="min-h-[40px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-md border border-[#065f46] bg-[#064e3b]/50 px-3 text-xs font-semibold text-[#34d399]"
-                  title="Klik untuk keluar sesi admin"
-                >
-                  <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>{adminUser}</span>
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={openLogin}
-                  className="min-h-[40px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-md border border-[#243b67] bg-[#0f1d36] px-3 text-xs font-semibold text-[#fbbf24] hover:bg-[#172c52]"
-                >
-                  <Lock className="h-3.5 w-3.5" aria-hidden="true" />
-                  <span>Masuk Admin</span>
-                </button>
-              )}
+              <button
+                type="button"
+                onClick={() => setPwdOpen(true)}
+                className="min-h-[40px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-md border border-[#243b67] bg-[#0f1d36] px-3 text-xs font-semibold text-[#cbd5e1] hover:bg-[#172c52]"
+                title="Ganti kata sandi akun"
+              >
+                <KeyRound className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Sandi</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={logout}
+                className="min-h-[40px] sm:min-h-[36px] inline-flex items-center gap-1.5 rounded-md border border-[#065f46] bg-[#064e3b]/50 px-3 text-xs font-semibold text-[#34d399]"
+                title="Keluar sesi"
+              >
+                <LogOut className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>
+                  {adminUser} ({userRole})
+                </span>
+              </button>
             </div>
           </div>
 
@@ -307,7 +317,7 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             aria-label="Navigasi mobile"
             className="flex lg:hidden gap-1.5 overflow-x-auto pb-1"
           >
-            {NAV_ITEMS.map((item) => {
+            {navItems.map((item) => {
               const Icon = item.icon;
               const active = isNavActive(item);
               return (
@@ -351,17 +361,13 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
       <EventDetailModal
         event={selectedEvent}
-        isAdmin={Boolean(adminUser)}
+        isAdmin={userRole === "admin" || userRole === "operator"}
         onRequireLogin={openLogin}
         onIpBlocked={() => fetchData(true, false)}
         onClose={() => setSelectedEvent(null)}
       />
 
-      <LoginModal
-        open={loginOpen}
-        onClose={() => setLoginOpen(false)}
-        onSuccess={(user) => setAdminUser(user)}
-      />
+      <ChangePasswordModal open={pwdOpen} onClose={() => setPwdOpen(false)} />
     </div>
   );
 }

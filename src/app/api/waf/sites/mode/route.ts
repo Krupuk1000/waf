@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionFromRequest } from "@/lib/auth";
+import { canOperateWaf, getSessionFromRequest } from "@/lib/auth";
 import { setSafeLineSiteMode } from "@/lib/safeline";
 import { appendAuditEntry, getAlertSettings } from "@/lib/store";
 import { sendAlertNotification } from "@/lib/telegram";
@@ -11,11 +11,11 @@ const MODE_LABELS: Record<number, string> = {
 };
 
 export async function POST(request: NextRequest) {
-  const session = getSessionFromRequest(request);
-  if (!session) {
+  const session = await getSessionFromRequest(request);
+  if (!session || !canOperateWaf(session.role)) {
     return NextResponse.json(
-      { error: "Login admin diperlukan untuk mengubah mode proteksi site" },
-      { status: 401 }
+      { error: "Hak akses operator/admin diperlukan untuk mengubah mode proteksi situs" },
+      { status: session ? 403 : 401 }
     );
   }
 

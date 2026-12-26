@@ -21,10 +21,10 @@ function csvEscape(val: unknown): string {
 }
 
 export async function GET(request: NextRequest) {
-  const session = getSessionFromRequest(request);
+  const session = await getSessionFromRequest(request);
   if (!session) {
     return NextResponse.json(
-      { error: "Login admin diperlukan untuk mengekspor log serangan" },
+      { error: "Login diperlukan untuk mengekspor log serangan" },
       { status: 401 }
     );
   }
