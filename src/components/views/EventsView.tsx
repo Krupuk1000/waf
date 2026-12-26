@@ -3,9 +3,11 @@
 import React, { useCallback, useEffect, useState } from "react";
 import {
   Alert,
+  App as AntdApp,
   Button,
   Card,
   Input,
+  Popconfirm,
   Select,
   Space,
   Table,
@@ -51,7 +53,8 @@ interface SecurityEventItem extends SafeLineSecurityEvent {
 }
 
 export default function EventsView() {
-  const { data, adminUser, openLogin, setSelectedEvent } = useWaf();
+  const { message } = AntdApp.useApp();
+  const { data, adminUser, userRole, openLogin, setSelectedEvent } = useWaf();
   const sites = data?.sites || [];
 
   const [mode, setMode] = useState<"records" | "sessions">("records");
@@ -136,6 +139,28 @@ export default function EventsView() {
     )}`;
   };
 
+  const handleUnappeal = async (eventId: string) => {
+    if (userRole === "viewer") {
+      message.warning("Role Viewer hanya memiliki akses baca.");
+      return;
+    }
+    if (!adminUser) {
+      openLogin();
+      return;
+    }
+    const res = await fetch(
+      `/api/waf/records/${encodeURIComponent(eventId)}/appeal`,
+      { method: "DELETE" }
+    );
+    const json = await res.json();
+    if (!res.ok) {
+      message.error(json?.error || `HTTP ${res.status}`);
+      return;
+    }
+    message.success("Status False Positive dibatalkan.");
+    await loadData();
+  };
+
   const recordCols: ColumnsType<LogRecordItem> = [
     {
       title: "Waktu (WIB)",
@@ -196,9 +221,20 @@ export default function EventsView() {
             </Tag>
           )}
           {r.falsePositive && (
-            <Tag color="gold" className="m-0 whitespace-nowrap">
-              False Positive
-            </Tag>
+            <Popconfirm
+              title="Batalkan status False Positive record ini?"
+              okText="Batalkan"
+              cancelText="Batal"
+              onConfirm={() => handleUnappeal(r.event_id)}
+            >
+              <Tag
+                color="gold"
+                className="m-0 whitespace-nowrap cursor-pointer"
+                title="Klik untuk membatalkan False Positive"
+              >
+                False Positive ×
+              </Tag>
+            </Popconfirm>
           )}
         </Space>
       ),

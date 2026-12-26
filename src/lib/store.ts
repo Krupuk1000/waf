@@ -162,12 +162,18 @@ export async function getAppealedEventIds(): Promise<Set<string>> {
   if (!isPostgresConfigured()) return new Set();
   await ensureWafSchema();
   const pool = getPgPool();
-  const { rows } = await pool.query<{ target: string }>(
-    `SELECT DISTINCT target
+  const { rows } = await pool.query<{ target: string; action: string }>(
+    `SELECT DISTINCT ON (target) target, action
      FROM waf_audit_logs
-     WHERE action = 'WAF_APPEAL_FALSE_POSITIVE' AND status = 'success'`
+     WHERE action IN ('WAF_APPEAL_FALSE_POSITIVE', 'WAF_UNAPPEAL_FALSE_POSITIVE')
+       AND status = 'success'
+     ORDER BY target, timestamp DESC`
   );
-  return new Set(rows.map((r) => String(r.target || "")).filter(Boolean));
+  return new Set(
+    rows
+      .filter((r) => r.action === "WAF_APPEAL_FALSE_POSITIVE" && r.target)
+      .map((r) => String(r.target))
+  );
 }
 
 export async function appendAuditEntry(

@@ -31,12 +31,40 @@ export async function POST(
     });
     return NextResponse.json({ ok: true, id });
   } catch (error) {
+    return NextResponse.json({
+      error: "Gagal mengirim laporan false positive ke SafeLine",
+      detail: error instanceof Error ? error.message : String(error),
+    }, { status: 502 });
+  }
+}
+
+export async function DELETE(
+  request: NextRequest,
+  context: { params: Promise<{ id: string }> }
+) {
+  const session = await getSessionFromRequest(request);
+  if (!session || !canOperateWaf(session.role)) {
     return NextResponse.json(
       {
-        error: "Gagal mengirim laporan false positive ke SafeLine",
-        detail: error instanceof Error ? error.message : String(error),
+        error:
+          "Hak akses operator/admin diperlukan untuk membatalkan status False Positive",
       },
-      { status: 502 }
+      { status: session ? 403 : 401 }
     );
   }
+
+  const { id } = await context.params;
+  if (!id || !/^[a-zA-Z0-9_-]+$/.test(id)) {
+    return NextResponse.json({ error: "Event ID tidak valid" }, { status: 400 });
+  }
+
+  await appendAuditEntry({
+    actor: session.user,
+    action: "WAF_UNAPPEAL_FALSE_POSITIVE",
+    target: id,
+    detail: `Reverted false positive flag for record ${id}`,
+    status: "success",
+  });
+
+  return NextResponse.json({ ok: true, id, falsePositive: false });
 }

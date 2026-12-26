@@ -36,7 +36,7 @@ export default function EventDetailModal({
   const [blocking, setBlocking] = useState(false);
   const [appealing, setAppealing] = useState(false);
   const [blockedNow, setBlockedNow] = useState(false);
-  const [appealedNow, setAppealedNow] = useState(false);
+  const [appealedOverride, setAppealedOverride] = useState<boolean | null>(null);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
@@ -47,7 +47,7 @@ export default function EventDetailModal({
     setDetail(null);
     setFeedback(null);
     setBlockedNow(false);
-    setAppealedNow(false);
+    setAppealedOverride(null);
 
     if (event.source === "safeline" && event.id.startsWith("sl:")) {
       const slId = event.id.slice(3);
@@ -66,7 +66,9 @@ export default function EventDetailModal({
 
   const isIpBlocked = blockedNow || Boolean(detail?.ipBlocked ?? event.ipBlocked);
   const isFalsePositive =
-    appealedNow || Boolean(detail?.falsePositive ?? event.falsePositive);
+    appealedOverride !== null
+      ? appealedOverride
+      : Boolean(detail?.falsePositive ?? event.falsePositive);
 
   const formattedTime = formatWibDateTime(event.timestamp);
 
@@ -106,19 +108,20 @@ export default function EventDetailModal({
     }
   };
 
-  const handleAppeal = async () => {
+  const handleAppealToggle = async () => {
     if (!isAdmin) {
       onRequireLogin();
       return;
     }
     if (!event.id.startsWith("sl:")) return;
     const slId = event.id.slice(3);
+    const revert = isFalsePositive;
     setAppealing(true);
     setFeedback(null);
     try {
       const res = await fetch(
         `/api/waf/records/${encodeURIComponent(slId)}/appeal`,
-        { method: "POST" }
+        { method: revert ? "DELETE" : "POST" }
       );
       const json = await res.json();
       if (!res.ok) {
@@ -130,10 +133,12 @@ export default function EventDetailModal({
         });
         return;
       }
-      setAppealedNow(true);
+      setAppealedOverride(!revert);
       setFeedback({
         type: "success",
-        text: "Record ditandai sebagai False Positive di SafeLine.",
+        text: revert
+          ? "Status False Positive dibatalkan."
+          : "Record ditandai sebagai False Positive di SafeLine.",
       });
       window.dispatchEvent(new CustomEvent("rsmm-waf-mutated"));
     } finally {
@@ -169,11 +174,13 @@ export default function EventDetailModal({
         <Space wrap>
           {event.source === "safeline" && event.id.startsWith("sl:") && (
             <Button
-              onClick={handleAppeal}
+              onClick={handleAppealToggle}
               loading={appealing}
-              disabled={isFalsePositive}
+              danger={isFalsePositive}
             >
-              {isFalsePositive ? "Sudah False Positive" : "Tandai False Positive"}
+              {isFalsePositive
+                ? "Batalkan False Positive"
+                : "Tandai False Positive"}
             </Button>
           )}
           {event.srcip && event.srcip !== "-" && (
