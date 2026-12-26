@@ -55,13 +55,31 @@ function LoginForm() {
   };
 
   return (
-    <Layout className="min-h-screen flex items-center justify-center p-4 relative">
-      <div className="fixed right-4 top-4">
+    <Layout
+      style={{
+        minHeight: "100vh",
+        display: "flex",
+        flexDirection: "column",
+        alignItems: "center",
+        justifyContent: "center",
+        padding: 16,
+      }}
+    >
+      <div
+        style={{
+          width: "100%",
+          maxWidth: 420,
+          display: "flex",
+          justifyContent: "flex-end",
+          marginBottom: 12,
+        }}
+      >
         <Button
           icon={mode === "dark" ? <SunOutlined /> : <MoonOutlined />}
           onClick={toggleTheme}
+          aria-label="Ubah tema tampilan"
         >
-          {mode === "dark" ? "Light" : "Dark"}
+          {mode === "dark" ? "Mode Terang" : "Mode Gelap"}
         </Button>
       </div>
 

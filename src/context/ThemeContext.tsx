@@ -35,6 +35,12 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
     }
   }, []);
 
+  useEffect(() => {
+    document.documentElement.style.colorScheme = mode;
+    document.body.style.backgroundColor =
+      mode === "dark" ? "#111317" : "#f4f6f9";
+  }, [mode]);
+
   const setThemeMode = (next: ThemeMode) => {
     setMode(next);
     try {
@@ -91,7 +97,7 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
           },
         }}
       >
-        <AntdApp>{children}</AntdApp>
+        <AntdApp style={{ minHeight: "100vh" }}>{children}</AntdApp>
       </ConfigProvider>
     </ThemeContext.Provider>
   );

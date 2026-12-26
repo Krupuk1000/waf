@@ -374,9 +374,9 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
               <Button
                 icon={mode === "dark" ? <SunOutlined /> : <MoonOutlined />}
                 onClick={toggleTheme}
-                aria-label="Ubah tema Light atau Dark"
+                aria-label="Ubah tema tampilan"
               >
-                {mode === "dark" ? "Light" : "Dark"}
+                {mode === "dark" ? "Mode Terang" : "Mode Gelap"}
               </Button>
 
               <Dropdown menu={{ items: userMenu }} trigger={["click"]}>
