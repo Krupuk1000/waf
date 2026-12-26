@@ -472,17 +472,24 @@ export async function getSafeLineSkynet(): Promise<{
   rules: SafeLineSkynetRule[];
 }> {
   const [sw, rulesRes] = await Promise.all([
-    requestSafeLine<any>("GET", "/api/open/skynet/rule/switch").catch(() => ({
-      enable: true,
-    })),
+    requestSafeLine<boolean | { enable?: boolean }>(
+      "GET",
+      "/api/open/skynet/rule/switch"
+    ).catch(() => false),
     requestSafeLine<{ rules: Record<string, SafeLineSkynetRule> }>(
       "GET",
       "/api/open/skynet/rule"
     ).catch(() => ({ rules: {} })),
   ]);
+  const enabled =
+    typeof sw === "boolean"
+      ? sw
+      : typeof sw?.enable === "boolean"
+      ? sw.enable
+      : false;
   const rulesObj = (rulesRes?.rules || {}) as Record<string, SafeLineSkynetRule>;
   return {
-    enabled: Boolean(sw?.enable ?? true),
+    enabled,
     rules: Object.values(rulesObj).map((r) => ({
       ...r,
       name: translateSafeLineText(r.name, `Rule #${r.id}`),

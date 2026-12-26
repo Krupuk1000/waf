@@ -30,7 +30,18 @@ const BLOCKLIST_GROUP_NAME = "RSMM WAF Command Center Blocklist";
 const BLOCKLIST_POLICY_NAME = "RSMM Command Center Auto Blocklist";
 
 function isValidIpv4OrCidr(ip: string): boolean {
-  return /^(\d{1,3}\.){3}\d{1,3}(\/\d{1,2})?$/.test(ip.trim());
+  const clean = ip.trim();
+  const match = clean.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/);
+  if (!match) return false;
+  for (let i = 1; i <= 4; i++) {
+    const octet = Number(match[i]);
+    if (!Number.isInteger(octet) || octet < 0 || octet > 255) return false;
+  }
+  if (match[5] !== undefined) {
+    const prefix = Number(match[5]);
+    if (!Number.isInteger(prefix) || prefix < 0 || prefix > 32) return false;
+  }
+  return true;
 }
 
 export async function GET() {
@@ -241,6 +252,36 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true });
     }
 
+    if (op === "append-ipgroup") {
+      const groupId = Number(body?.groupId);
+      const ip = String(body?.ip || "").trim();
+      if (!isValidIpv4OrCidr(ip)) {
+        return NextResponse.json(
+          { error: "Format IPv4 / CIDR tidak valid" },
+          { status: 400 }
+        );
+      }
+      const groups = await getSafeLineIPGroups();
+      const targetGroup = groups.find((g) => g.id === groupId);
+      if (!targetGroup || targetGroup.builtin) {
+        return NextResponse.json(
+          { error: "IP Group tidak ditemukan atau merupakan group bawaan" },
+          { status: 400 }
+        );
+      }
+      if (!(targetGroup.ips || []).includes(ip)) {
+        await appendIPToSafeLineGroup([ip], [targetGroup.id]);
+      }
+      await appendAuditEntry({
+        actor: session.user,
+        action: "IPGROUP_APPEND",
+        target: `ipgroup:${targetGroup.id}`,
+        detail: `Added ${ip} to IP group "${targetGroup.comment}"`,
+        status: "success",
+      });
+      return NextResponse.json({ ok: true, ip, groupId: targetGroup.id });
+    }
+
     if (op === "delete-ipgroup") {
       const id = Number(body?.id);
       await deleteSafeLineIPGroup(id);
@@ -277,7 +318,7 @@ export async function POST(request: NextRequest) {
       const name = String(body?.name || "").trim();
       const action = Number(body?.action) === 0 ? 0 : 1;
       const field = String(body?.field || "src_ip");
-      const operator = String(body?.operator || "eq");
+      let operator = String(body?.operator || "eq");
       const value = String(body?.value || "").trim();
 
       if (!name || !value) {
@@ -285,6 +326,9 @@ export async function POST(request: NextRequest) {
           { error: "Nama policy dan nilai pattern wajib diisi" },
           { status: 400 }
         );
+      }
+      if (field === "src_ip" && value.includes("/") && operator === "eq") {
+        operator = "cidr";
       }
 
       await createSafeLinePolicy({
