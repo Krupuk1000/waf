@@ -4,15 +4,19 @@ import {
   appendIPToSafeLineGroup,
   createSafeLineIPGroup,
   createSafeLinePolicy,
+  deleteSafeLineIPGroup,
+  deleteSafeLinePolicy,
   getSafeLineGlobalSemantics,
   getSafeLineIPGroups,
   getSafeLinePolicies,
+  getSafeLineSiteAcl,
+  getSafeLineSites,
   getSafeLineSkynet,
   setSafeLineSkynetSwitch,
   updateSafeLineGlobalSemantics,
   updateSafeLineIPGroup,
   updateSafeLinePolicy,
-} from "@/lib/safeline";
+} from "@/lib/clients/safeline";
 import {
   appendAuditEntry,
   getAlertSettings,
@@ -31,15 +35,24 @@ function isValidIpv4OrCidr(ip: string): boolean {
 
 export async function GET() {
   try {
-    const [policies, ipGroups, semantics, skynet] = await Promise.all([
+    const [policies, ipGroups, semantics, skynet, sites] = await Promise.all([
       getSafeLinePolicies(),
       getSafeLineIPGroups(),
       getSafeLineGlobalSemantics(),
       getSafeLineSkynet(),
+      getSafeLineSites(),
     ]);
 
+    const acls = await Promise.all(
+      sites.map(async (s) => ({
+        siteId: s.id,
+        siteName: s.comment || s.server_names[0] || `Site #${s.id}`,
+        rules: await getSafeLineSiteAcl(s.id).catch(() => []),
+      }))
+    );
+
     return NextResponse.json(
-      { policies, ipGroups, semantics, skynet },
+      { policies, ipGroups, semantics, skynet, acls },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (error) {
@@ -100,7 +113,7 @@ export async function POST(request: NextRequest) {
       if (!targetPolicy && targetGroup) {
         await createSafeLinePolicy({
           name: BLOCKLIST_POLICY_NAME,
-          action: 1, // Deny
+          action: 1,
           pattern: [[{ k: "src_ip", op: "in", v: [String(targetGroup.id)], sub_k: "" }]],
           is_enabled: true,
         });
@@ -121,7 +134,7 @@ export async function POST(request: NextRequest) {
         actor: session.user,
         action: "WAF_BLOCK_IP",
         target: ip,
-        detail: `Added ${ip} to SafeLine IP Group #${targetGroup?.id ?? "-"} (Policy #${targetPolicy?.id ?? "-"})`,
+        detail: `Added ${ip} to SafeLine IP Group #${targetGroup?.id ?? "-"}`,
         status: "success",
       });
 
@@ -164,6 +177,43 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true, ip, groupId: targetGroup.id });
     }
 
+    if (op === "create-ipgroup") {
+      const comment = String(body?.comment || "").trim();
+      const rawIps = String(body?.ips || "");
+      const ips = rawIps
+        .split(/[\s,]+/)
+        .map((s) => s.trim())
+        .filter((s) => isValidIpv4OrCidr(s));
+      if (!comment) {
+        return NextResponse.json(
+          { error: "Nama IP Group wajib diisi" },
+          { status: 400 }
+        );
+      }
+      await createSafeLineIPGroup(comment, ips);
+      await appendAuditEntry({
+        actor: session.user,
+        action: "IPGROUP_CREATE",
+        target: comment,
+        detail: `Created IP group "${comment}" with ${ips.length} entries`,
+        status: "success",
+      });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (op === "delete-ipgroup") {
+      const id = Number(body?.id);
+      await deleteSafeLineIPGroup(id);
+      await appendAuditEntry({
+        actor: session.user,
+        action: "IPGROUP_DELETE",
+        target: `ipgroup:${id}`,
+        detail: `Deleted IP group #${id}`,
+        status: "success",
+      });
+      return NextResponse.json({ ok: true });
+    }
+
     if (op === "toggle-policy") {
       const policyId = Number(body?.id);
       const enabled = Boolean(body?.enabled);
@@ -185,7 +235,7 @@ export async function POST(request: NextRequest) {
 
     if (op === "create-policy") {
       const name = String(body?.name || "").trim();
-      const action = Number(body?.action) === 0 ? 0 : 1; // 0=Allow, 1=Deny
+      const action = Number(body?.action) === 0 ? 0 : 1;
       const field = String(body?.field || "src_ip");
       const operator = String(body?.operator || "eq");
       const value = String(body?.value || "").trim();
@@ -212,6 +262,19 @@ export async function POST(request: NextRequest) {
         status: "success",
       });
       return NextResponse.json({ ok: true, name });
+    }
+
+    if (op === "delete-policy") {
+      const id = Number(body?.id);
+      await deleteSafeLinePolicy(id);
+      await appendAuditEntry({
+        actor: session.user,
+        action: "WAF_DELETE_POLICY",
+        target: `policy:${id}`,
+        detail: `Deleted custom policy #${id}`,
+        status: "success",
+      });
+      return NextResponse.json({ ok: true });
     }
 
     if (op === "toggle-skynet") {

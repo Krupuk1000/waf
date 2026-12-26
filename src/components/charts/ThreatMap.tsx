@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { geoNaturalEarth1, geoPath } from "d3-geo";
 import { feature } from "topojson-client";
 import worldAtlas from "world-atlas/countries-110m.json";
+import { getAtlasCountryName } from "@/lib/geo/countryCodes";
 import type { GeoArcSource, UnifiedFeedEvent } from "@/lib/types";
 
 interface ThreatMapProps {
@@ -109,6 +110,8 @@ export default function ThreatMap({
     const set = new Set<string>();
     for (const s of geoArcs) {
       set.add(s.country.toLowerCase());
+      const en = getAtlasCountryName(s.countryCode || s.country);
+      if (en) set.add(en.toLowerCase());
     }
     return set;
   }, [geoArcs]);

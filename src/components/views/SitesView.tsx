@@ -1,45 +1,34 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import { useWaf } from "@/context/WafContext";
 import type { SafeLineACLRule, SafeLineCert, SafeLineSite } from "@/lib/types";
 
-interface SitesViewProps {
-  isAdmin: boolean;
-  onRequireLogin: () => void;
-  onRefreshParent: () => void;
-}
-
-const MODE_META: Record<
-  number,
-  { label: string; badge: string; description: string }
-> = {
+const MODE_META: Record<number, { label: string; badge: string }> = {
   0: {
     label: "Protect",
     badge: "border-[#065f46] bg-[#064e3b]/60 text-[#34d399]",
-    description: "Memblokir serangan aktif",
   },
   2: {
     label: "Observe",
     badge: "border-[#78350f] bg-[#2a1f0d] text-[#fbbf24]",
-    description: "Mencatat tanpa memblokir",
   },
   1: {
     label: "Offline",
     badge: "border-[#7f1d1d] bg-[#2c1117] text-[#f87171]",
-    description: "Site dinonaktifkan",
   },
 };
 
-export default function SitesView({
-  isAdmin,
-  onRequireLogin,
-  onRefreshParent,
-}: SitesViewProps) {
+export default function SitesView() {
+  const { adminUser, openLogin, fetchData } = useWaf();
   const [sites, setSites] = useState<SafeLineSite[]>([]);
   const [certs, setCerts] = useState<SafeLineCert[]>([]);
   const [aclsBySite, setAclsBySite] = useState<Record<number, SafeLineACLRule[]>>({});
   const [loading, setLoading] = useState(true);
   const [busySiteId, setBusySiteId] = useState<number | null>(null);
+  const [editingExcludesSite, setEditingExcludesSite] =
+    useState<SafeLineSite | null>(null);
+  const [excludePathsInput, setExcludePathsInput] = useState("");
   const [feedback, setFeedback] = useState<string | null>(null);
 
   const loadSites = useCallback(async () => {
@@ -53,7 +42,7 @@ export default function SitesView({
       setAclsBySite(json.aclsBySite || {});
     } catch (err) {
       setFeedback(
-        err instanceof Error ? err.message : "Gagal mengambil data site SafeLine"
+        err instanceof Error ? err.message : "Gagal mengambil data situs SafeLine"
       );
     } finally {
       setLoading(false);
@@ -65,8 +54,8 @@ export default function SitesView({
   }, [loadSites]);
 
   const handleModeChange = async (siteId: number, mode: 0 | 1 | 2) => {
-    if (!isAdmin) {
-      onRequireLogin();
+    if (!adminUser) {
+      openLogin();
       return;
     }
     setBusySiteId(siteId);
@@ -79,14 +68,85 @@ export default function SitesView({
       });
       const json = await res.json();
       if (!res.ok) {
-        setFeedback(`Gagal mengubah mode Site #${siteId}: ${json?.error || res.status}`);
+        setFeedback(`Gagal mengubah mode Situs #${siteId}: ${json?.error || res.status}`);
         return;
       }
-      setFeedback(`Site #${siteId} berhasil diubah ke mode ${json.label}.`);
+      setFeedback(`Situs #${siteId} berhasil diubah ke mode ${json.label}.`);
       await loadSites();
-      onRefreshParent();
-    } catch {
-      setFeedback("Gagal menghubungi API SafeLine");
+      fetchData(true, false);
+    } finally {
+      setBusySiteId(null);
+    }
+  };
+
+  const handleHealthProbe = async (site: SafeLineSite) => {
+    if (!adminUser) {
+      openLogin();
+      return;
+    }
+    setBusySiteId(site.id);
+    try {
+      const res = await fetch("/api/waf/sites/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          op: "healthcheck",
+          upstreams: site.upstreams,
+          hosts: site.server_names,
+        }),
+      });
+      const json = await res.json();
+      setFeedback(
+        res.ok
+          ? `Uji koneksi upstream Situs #${site.id} selesai: ${JSON.stringify(
+              json.result
+            )}`
+          : `Gagal probe upstream: ${json?.error}`
+      );
+    } finally {
+      setBusySiteId(null);
+    }
+  };
+
+  const handleSaveExcludes = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!editingExcludesSite) return;
+    if (!adminUser) {
+      openLogin();
+      return;
+    }
+    setBusySiteId(editingExcludesSite.id);
+    try {
+      const prefixes = excludePathsInput
+        .split(/[\n,]+/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      const res = await fetch("/api/waf/sites/config", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          op: "excludes",
+          siteId: editingExcludesSite.id,
+          prefixes,
+          contentTypes: editingExcludesSite.exclude_content_type || [
+            "image/png",
+            "image/jpeg",
+            "image/gif",
+            "image/svg+xml",
+            "image/x-icon",
+          ],
+        }),
+      });
+      const json = await res.json();
+      if (!res.ok) {
+        setFeedback(`Gagal menyimpan pengecualian: ${json?.error}`);
+        return;
+      }
+      setFeedback(
+        `Pengecualian path untuk Situs #${editingExcludesSite.id} berhasil diperbarui.`
+      );
+      setEditingExcludesSite(null);
+      await loadSites();
     } finally {
       setBusySiteId(null);
     }
@@ -97,20 +157,21 @@ export default function SitesView({
       <div className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-bold text-[#f1f5f9]">
-            Protected Sites &amp; Mode Proteksi SafeLine (10.10.10.52)
+            Situs Terproteksi &amp; Sertifikat SSL SafeLine (10.10.10.52)
           </h2>
           <p className="text-xs text-[#94a3b8] mt-0.5">
-            {sites.length} dari 10 slot site terpakai · Klik mode untuk beralih antara{" "}
-            <strong className="text-[#34d399]">Protect</strong> dan{" "}
-            <strong className="text-[#fbbf24]">Observe (Dryrun)</strong>.
+            {sites.length} dari 10 slot situs terpakai · Atur mode{" "}
+            <strong className="text-[#34d399]">Protect</strong>,{" "}
+            <strong className="text-[#fbbf24]">Observe</strong>, pengecualian
+            path, dan cek kesehatan upstream.
           </p>
         </div>
         <button
           type="button"
           onClick={loadSites}
-          className="min-h-[44px] sm:min-h-[38px] rounded-md border border-[#243b67] bg-[#0f1d36] px-3 text-xs font-semibold text-[#38bdf8] hover:bg-[#172c52]"
+          className="min-h-[40px] sm:min-h-[38px] rounded-md border border-[#243b67] bg-[#0f1d36] px-3 text-xs font-semibold text-[#38bdf8] hover:bg-[#172c52]"
         >
-          Muat Ulang Sites
+          Muat Ulang Situs
         </button>
       </div>
 
@@ -123,9 +184,44 @@ export default function SitesView({
         </div>
       )}
 
+      {editingExcludesSite && (
+        <form
+          onSubmit={handleSaveExcludes}
+          className="rounded-lg border border-[#38bdf8]/60 bg-[#0b1426] p-4 space-y-3"
+        >
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-bold text-[#f1f5f9]">
+              Edit Pengecualian Path (Bypass Inspeksi) — Situs #
+              {editingExcludesSite.id}
+            </h3>
+            <button
+              type="button"
+              onClick={() => setEditingExcludesSite(null)}
+              className="text-xs text-[#94a3b8] hover:text-[#f1f5f9]"
+            >
+              Batal
+            </button>
+          </div>
+          <textarea
+            rows={3}
+            value={excludePathsInput}
+            onChange={(e) => setExcludePathsInput(e.target.value)}
+            placeholder="Pisahkan dengan baris baru atau koma, misal: /assets/, /health"
+            className="w-full rounded border border-[#243b67] bg-[#060b16] p-2.5 font-mono text-xs text-[#f1f5f9]"
+          />
+          <button
+            type="submit"
+            disabled={busySiteId === editingExcludesSite.id}
+            className="min-h-[38px] rounded bg-[#38bdf8] px-4 text-xs font-semibold text-[#060b16] hover:bg-[#7dd3fc]"
+          >
+            Simpan Pengecualian
+          </button>
+        </form>
+      )}
+
       {loading ? (
         <div className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-8 text-center text-xs text-[#94a3b8]">
-          Memuat daftar protected sites dan status sertifikat...
+          Memuat daftar situs terproteksi dan sertifikat SSL...
         </div>
       ) : (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
@@ -142,10 +238,10 @@ export default function SitesView({
                 className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4 space-y-3"
               >
                 <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div className="min-w-[220px] flex-1">
+                  <div className="min-w-[200px] flex-1">
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-xs font-bold text-[#38bdf8]">
-                        Site #{site.id}
+                        Situs #{site.id}
                       </span>
                       <span
                         className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${meta.badge}`}
@@ -199,13 +295,13 @@ export default function SitesView({
 
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                   <div className="rounded bg-[#081020] border border-[#1a2b4c] p-2">
-                    <p className="text-[11px] text-[#94a3b8]">Request</p>
+                    <p className="text-[11px] text-[#94a3b8]">Permintaan</p>
                     <p className="font-mono font-semibold text-[#f1f5f9]">
                       {Number(site.req_value || 0).toLocaleString("id-ID")}
                     </p>
                   </div>
                   <div className="rounded bg-[#081020] border border-[#1a2b4c] p-2">
-                    <p className="text-[11px] text-[#94a3b8]">Denied</p>
+                    <p className="text-[11px] text-[#94a3b8]">Ditolak</p>
                     <p className="font-mono font-semibold text-[#f87171]">
                       {Number(site.denied_value || 0).toLocaleString("id-ID")}
                     </p>
@@ -221,33 +317,57 @@ export default function SitesView({
                     <p className="font-mono text-[11px] text-[#cbd5e1]">
                       {cert
                         ? `s/d ${cert.valid_before.slice(0, 10)}`
-                        : "HTTP Only"}{" "}
+                        : "HTTP Saja"}{" "}
                       · {enabledAcls} ACL
                     </p>
                   </div>
                 </div>
 
-                {healthEntries.length > 0 && (
-                  <div className="flex flex-wrap items-center gap-3 text-[11px] text-[#94a3b8]">
+                <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-[11px]">
+                  <div className="flex flex-wrap items-center gap-3 text-[#94a3b8]">
                     {healthEntries.map(([addr, st]) => (
-                      <span key={addr} className="inline-flex items-center gap-1.5 font-mono">
+                      <span
+                        key={addr}
+                        className="inline-flex items-center gap-1.5 font-mono"
+                      >
                         <span
                           className={`h-2 w-2 rounded-full ${
                             st.state === 0 ? "bg-[#34d399]" : "bg-[#ef4444]"
                           }`}
                         />
-                        {addr} ({st.state === 0 ? "Healthy" : st.error || "Error"})
+                        {addr} ({st.state === 0 ? "Sehat" : st.error || "Gangguan"})
                       </span>
                     ))}
                   </div>
-                )}
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => handleHealthProbe(site)}
+                      disabled={busySiteId === site.id}
+                      className="rounded border border-[#243b67] bg-[#0f1d36] px-2.5 py-1 text-[11px] font-semibold text-[#cbd5e1] hover:text-[#f1f5f9]"
+                    >
+                      Cek Upstream
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditingExcludesSite(site);
+                        setExcludePathsInput(
+                          (site.exclude_paths || []).join("\n")
+                        );
+                      }}
+                      className="rounded border border-[#243b67] bg-[#0f1d36] px-2.5 py-1 text-[11px] font-semibold text-[#38bdf8]"
+                    >
+                      Pengecualian
+                    </button>
+                  </div>
+                </div>
               </section>
             );
           })}
         </div>
       )}
 
-      {/* Certificates Overview */}
       <section className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4">
         <h3 className="text-xs font-bold uppercase tracking-wider text-[#cbd5e1] mb-3">
           Inventaris Sertifikat SSL/TLS SafeLine
@@ -257,7 +377,7 @@ export default function SitesView({
             <thead className="bg-[#081020] text-[11px] uppercase text-[#94a3b8] border-b border-[#1a2b4c]">
               <tr>
                 <th className="px-3 py-2">ID</th>
-                <th className="px-3 py-2">Domains</th>
+                <th className="px-3 py-2">Domain</th>
                 <th className="px-3 py-2">Berlaku Hingga</th>
                 <th className="px-3 py-2">Status</th>
               </tr>
@@ -280,7 +400,7 @@ export default function SitesView({
                           : "border-[#065f46] bg-[#064e3b]/60 text-[#34d399]"
                       }`}
                     >
-                      {c.expired ? "Expired" : "Valid"}
+                      {c.expired ? "Kedaluwarsa" : "Aktif"}
                     </span>
                   </td>
                 </tr>

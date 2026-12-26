@@ -86,7 +86,7 @@ export default function StatusDonut({ statusCodes, total }: StatusDonutProps) {
             {total.toLocaleString("id-ID")}
           </span>
           <span className="text-[10px] font-semibold tracking-wider text-[#94a3b8] uppercase">
-            EVENTS
+            EVENT
           </span>
         </div>
       </div>

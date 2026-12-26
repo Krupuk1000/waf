@@ -1,15 +1,17 @@
-import { getCountryCode, normalizeCountryName } from "./countryCodes";
+import { getCountryCode, normalizeCountryName } from "./geo/countryCodes";
+import { translateSafeLineAsn, translateSafeLineText } from "./i18n/safelineTranslate";
 import {
   getSafeLineAdvanceStats,
   getSafeLineRecordsPage,
   getSafeLineSites,
   getSafeLineSystem,
-} from "./safeline";
+} from "./clients/safeline";
 import { getCachedRecords, mergeAndSaveRecords } from "./store";
 import { fetchWazuhThreatData } from "./wazuh";
 import type {
   AsnStat,
   AttackTypeStat,
+  ClientBreakdownItem,
   CountryStat,
   DataSourceFilter,
   EndpointStat,
@@ -17,6 +19,8 @@ import type {
   Ja4Stat,
   SafeLineRecord,
   SafeLineSite,
+  SecurityPostureSummary,
+  SiteTrafficStat,
   StatusStat,
   TimeWindow,
   TrendBucket,
@@ -33,25 +37,49 @@ const WINDOW_SECONDS: Record<TimeWindow, number> = {
 
 const RULE_LABELS: Record<string, string> = {
   m_xss: "Cross-Site Scripting (XSS)",
-  m_sqli: "SQL Injection (SQLi)",
-  m_cmd_injection: "Command Injection",
+  m_sqli: "Injeksi SQL (SQLi)",
+  m_cmd_injection: "Injeksi Perintah OS",
   m_file_include: "File Inclusion (LFI/RFI)",
-  m_file_upload: "Malicious File Upload",
-  m_http: "HTTP Protocol Anomaly",
-  m_ssrf: "Server-Side Request Forgery",
-  m_ssti: "Server-Side Template Injection",
-  m_csrf: "CSRF Violation",
-  m_php_code_injection: "PHP Code Injection",
-  m_java: "Java Code Injection",
-  m_java_unserialize: "Java Deserialization",
-  m_asp_code_injection: "ASP Code Injection",
-  m_scanner: "Vulnerability Scanner",
-  m_rule: "Custom / Policy Rule",
+  m_file_upload: "Unggahan Berkas Berbahaya",
+  m_http: "Anomali Protokol HTTP",
+  m_ssrf: "Server-Side Request Forgery (SSRF)",
+  m_ssti: "Template Injection (SSTI)",
+  m_csrf: "Pelanggaran CSRF",
+  m_php_code_injection: "Injeksi Kode PHP",
+  m_java: "Injeksi Kode Java",
+  m_java_unserialize: "Deserialisasi Java",
+  m_asp_code_injection: "Injeksi Kode ASP",
+  m_scanner: "Pemindai Kerentanan (Scanner)",
+  m_rule: "Aturan Kustom / Policy",
   acl: "Rate Limit / CC ACL",
 };
 
+const EMPTY_POSTURE: SecurityPostureSummary = {
+  attack_deny: 0,
+  attack_allow: 0,
+  black_hit: 0,
+  black_deny: 0,
+  black_allow: 0,
+  white_hit: 0,
+  acl_hit: 0,
+  waiting_hit: 0,
+  challenge_deny: 0,
+  challenge_allow: 0,
+  auth_deny: 0,
+  auth_allow: 0,
+  intercept: {
+    block: 0,
+    rate_limit: 0,
+    challenge: 0,
+    auth_defense: 0,
+    offline: 0,
+    blacklist: 0,
+  },
+  attack_ip: 0,
+};
+
 export function formatRuleLabel(ruleId?: string): string {
-  if (!ruleId) return "Unknown Rule";
+  if (!ruleId) return "Aturan Tidak Diketahui";
   return RULE_LABELS[ruleId] || ruleId;
 }
 
@@ -59,12 +87,47 @@ export function toUnixSeconds(ts: number): number {
   return ts > 1e12 ? Math.floor(ts / 1000) : Math.floor(ts);
 }
 
+function parseUserAgent(reqHeader?: string): { os: string; browser: string } {
+  if (!reqHeader) return { os: "Tidak Teridentifikasi", browser: "Tidak Teridentifikasi" };
+  const match = reqHeader.match(/User-Agent:\s*([^\r\n]+)/i);
+  const ua = (match?.[1] || "").trim();
+  if (!ua) return { os: "Tanpa User-Agent", browser: "Lainnya" };
+
+  let os = "Lainnya";
+  if (/Windows/i.test(ua)) os = "Windows";
+  else if (/iPhone|iPad|iOS/i.test(ua)) os = "iOS";
+  else if (/Android/i.test(ua)) os = "Android";
+  else if (/Mac OS X|Macintosh/i.test(ua)) os = "macOS";
+  else if (/Linux/i.test(ua)) os = "Linux";
+  else if (/bot|spider|crawl|python|curl|go-http/i.test(ua)) os = "Bot / CLI";
+
+  let browser = "Lainnya";
+  if (/Edg\//i.test(ua)) browser = "Edge";
+  else if (/Chrome|Chromium|CriOS/i.test(ua)) browser = "Chrome";
+  else if (/Firefox|FxiOS/i.test(ua)) browser = "Firefox";
+  else if (/Safari/i.test(ua) && !/Chrome/i.test(ua)) browser = "Safari";
+  else if (/curl/i.test(ua)) browser = "cURL";
+  else if (/python|requests|httpx|aiohttp/i.test(ua)) browser = "Python Client";
+  else if (/Go-http-client/i.test(ua)) browser = "Go HTTP";
+  else if (/bot|spider|crawl/i.test(ua)) browser = "Crawler / Bot";
+
+  return { os, browser };
+}
+
+function toBreakdown(map: Map<string, number>): ClientBreakdownItem[] {
+  const total = Array.from(map.values()).reduce((a, b) => a + b, 0) || 1;
+  return Array.from(map.entries())
+    .map(([name, count]) => ({
+      name,
+      count,
+      percentage: Math.round((count / total) * 1000) / 10,
+    }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 6);
+}
+
 let lastSyncEpoch = 0;
 
-/**
- * Sync recent SafeLine attack records into persistent local storage
- * so historical analytics work cleanly across 7d/30d and per-site filters.
- */
 export async function syncSafeLineRecordsIfNeeded(force = false): Promise<{
   records: SafeLineRecord[];
   lastSyncAt: string | null;
@@ -73,7 +136,16 @@ export async function syncSafeLineRecordsIfNeeded(force = false): Promise<{
   const cached = await getCachedRecords();
 
   if (!force && nowSec - lastSyncEpoch < 20 && cached.records.length > 0) {
-    return cached;
+    return {
+      lastSyncAt: cached.lastSyncAt,
+      records: cached.records.map((r) => ({
+        ...r,
+        province: translateSafeLineText(r.province, ""),
+        city: translateSafeLineText(r.city, ""),
+        asn_org: translateSafeLineAsn(r.asn, r.asn_org),
+        reason: translateSafeLineText(r.reason, "Terdeteksi WAF"),
+      })),
+    };
   }
 
   try {
@@ -166,7 +238,6 @@ export async function buildWafOverview(params: {
   const nowSec = Math.floor(Date.now() / 1000);
   const cutoffSec = nowSec - (WINDOW_SECONDS[window] || 86400);
 
-  // Filter SafeLine records by time window + siteId
   const allSafeLineRecords = synced.records;
   const filteredRecords = allSafeLineRecords.filter((r) => {
     const ts = toUnixSeconds(Number(r.created_at || 0));
@@ -177,7 +248,6 @@ export async function buildWafOverview(params: {
     return true;
   });
 
-  // Compute SafeLine stats from filtered records
   let safelineBlocked = 0;
   let safelineObserve = 0;
   const slIpSet = new Set<string>();
@@ -196,6 +266,9 @@ export async function buildWafOverview(params: {
     { url: string; host: string; count: number; method: string; status: string }
   >();
   const slGeoMap = new Map<string, GeoArcSource>();
+  const slSiteAttackCounts = new Map<string, number>();
+  const osMap = new Map<string, number>();
+  const browserMap = new Map<string, number>();
 
   for (const r of filteredRecords) {
     const isBlocked = Number(r.action) === 1;
@@ -203,6 +276,9 @@ export async function buildWafOverview(params: {
     else safelineObserve++;
 
     if (r.src_ip) slIpSet.add(r.src_ip);
+
+    const sKey = String(r.site_uuid || "");
+    slSiteAttackCounts.set(sKey, (slSiteAttackCounts.get(sKey) || 0) + 1);
 
     const countryCode = getCountryCode(r.country);
     const countryName = normalizeCountryName(r.country);
@@ -225,16 +301,15 @@ export async function buildWafOverview(params: {
     else aEntry.observe += 1;
     slAttackMap.set(ruleKey, aEntry);
 
-    if (r.asn || r.asn_org) {
-      const asnKey = `${r.asn || "-"}-${r.asn_org || "Unknown"}`;
-      const asnEntry = slAsnMap.get(asnKey) || {
-        asn: r.asn || "-",
-        org: r.asn_org || "Unknown ISP",
-        count: 0,
-      };
-      asnEntry.count += 1;
-      slAsnMap.set(asnKey, asnEntry);
-    }
+    const cleanAsnOrg = translateSafeLineAsn(r.asn, r.asn_org);
+    const asnKey = `${r.asn || "-"}-${cleanAsnOrg}`;
+    const asnEntry = slAsnMap.get(asnKey) || {
+      asn: r.asn || "-",
+      org: cleanAsnOrg,
+      count: 0,
+    };
+    asnEntry.count += 1;
+    slAsnMap.set(asnKey, asnEntry);
 
     if (r.ja4_fingerprint) {
       const jEntry = slJa4Map.get(r.ja4_fingerprint) || {
@@ -246,13 +321,17 @@ export async function buildWafOverview(params: {
       slJa4Map.set(r.ja4_fingerprint, jEntry);
     }
 
+    const { os, browser } = parseUserAgent(r.req_header);
+    osMap.set(os, (osMap.get(os) || 0) + 1);
+    browserMap.set(browser, (browserMap.get(browser) || 0) + 1);
+
     const epKey = `${r.host || "-"}|${r.url_path || "/"}`;
     const epEntry = slEndpointMap.get(epKey) || {
       url: r.url_path || "/",
       host: r.host || "-",
       count: 0,
-      method: r.method || "REQ",
-      status: isBlocked ? "403" : String(r.status_code || "LOG"),
+      method: r.method || "HTTP",
+      status: isBlocked ? "403" : String(r.status_code || "OBS"),
     };
     epEntry.count += 1;
     slEndpointMap.set(epKey, epEntry);
@@ -271,7 +350,7 @@ export async function buildWafOverview(params: {
           lon,
           country: countryName,
           countryCode,
-          city: r.city || countryName,
+          city: translateSafeLineText(r.city, countryName),
           count: 1,
           severity: isBlocked
             ? "critical"
@@ -287,7 +366,6 @@ export async function buildWafOverview(params: {
     }
   }
 
-  // Merge countries according to source filter
   const countryMerged = new Map<string, { code: string; count: number }>();
   if (source !== "wazuh") {
     for (const [k, v] of slCountryMap.entries()) {
@@ -321,7 +399,6 @@ export async function buildWafOverview(params: {
     .sort((a, b) => b.count - a.count)
     .slice(0, 10);
 
-  // Merge endpoints
   const endpointMerged = new Map<string, EndpointStat>();
   if (source !== "wazuh") {
     for (const ep of slEndpointMap.values()) {
@@ -346,7 +423,6 @@ export async function buildWafOverview(params: {
     .sort((a, b) => b.count - a.count)
     .slice(0, 10);
 
-  // Attack types
   const attackTypes: AttackTypeStat[] = Array.from(slAttackMap.values())
     .map((a) => ({
       ruleId: a.ruleId,
@@ -366,7 +442,18 @@ export async function buildWafOverview(params: {
     .sort((a, b) => b.count - a.count)
     .slice(0, 8);
 
-  // Status codes
+  const siteStats: SiteTrafficStat[] = sites
+    .map((s) => ({
+      id: s.id,
+      name: s.comment || s.server_names[0] || `Site #${s.id}`,
+      domain: s.server_names[0] || "-",
+      mode: s.mode,
+      requests: Number(s.req_value || 0),
+      denied: Number(s.denied_value || 0),
+      attacksInWindow: slSiteAttackCounts.get(String(s.id)) || 0,
+    }))
+    .sort((a, b) => b.requests - a.requests);
+
   const statusCodes: StatusStat[] =
     source === "safeline"
       ? [
@@ -375,16 +462,18 @@ export async function buildWafOverview(params: {
         ].filter((s) => s.count > 0)
       : wz?.statusCodes || [];
 
-  // GeoArcs
   const geoArcs: GeoArcSource[] = [];
   if (source !== "wazuh") {
-    geoArcs.push(...Array.from(slGeoMap.values()).sort((a, b) => b.count - a.count).slice(0, 20));
+    geoArcs.push(
+      ...Array.from(slGeoMap.values())
+        .sort((a, b) => b.count - a.count)
+        .slice(0, 20)
+    );
   }
   if (source !== "safeline" && wz) {
     geoArcs.push(...wz.geoArcs.slice(0, 20));
   }
 
-  // Unified Live Feed
   const slFeedEvents: UnifiedFeedEvent[] = filteredRecords
     .slice(0, 50)
     .map((r) => {
@@ -399,7 +488,7 @@ export async function buildWafOverview(params: {
         srcip: r.src_ip || "-",
         country: normalizeCountryName(r.country),
         countryCode: getCountryCode(r.country),
-        city: r.city || "",
+        city: translateSafeLineText(r.city, ""),
         lat: Number.isFinite(lat) ? lat : null,
         lon: Number.isFinite(lon) ? lon : null,
         statusCode: isBlocked ? "403" : "OBS",
@@ -409,9 +498,9 @@ export async function buildWafOverview(params: {
         agentName: `Site #${r.site_uuid}`,
         ruleId: r.rule_id || r.module || "-",
         ruleLevel: Number(r.risk_level || 1) * 3,
-        ruleDescription: `${formatRuleLabel(r.rule_id || r.module)} · ${r.reason || "Detected"}`,
+        ruleDescription: `${formatRuleLabel(r.rule_id || r.module)} · ${translateSafeLineText(r.reason, "Terdeteksi WAF")}`,
         action: isBlocked ? "deny" : "observe",
-        asnOrg: r.asn_org || undefined,
+        asnOrg: translateSafeLineAsn(r.asn, r.asn_org),
         ja4: r.ja4_fingerprint || undefined,
         siteId: r.site_uuid,
       };
@@ -424,15 +513,8 @@ export async function buildWafOverview(params: {
     (a, b) => new Date(b.timestamp).getTime() - new Date(a.timestamp).getTime()
   );
 
-  // Build time-series trend buckets
   const stepSeconds =
-    window === "1h"
-      ? 300
-      : window === "24h"
-      ? 3600
-      : window === "7d"
-      ? 86400
-      : 86400;
+    window === "1h" ? 300 : window === "24h" ? 3600 : 86400;
   const numBuckets =
     window === "1h" ? 12 : window === "24h" ? 24 : window === "7d" ? 7 : 30;
   const alignedEnd = Math.floor(nowSec / stepSeconds) * stepSeconds;
@@ -481,10 +563,9 @@ export async function buildWafOverview(params: {
   const selectedSiteObj =
     siteId !== "all" ? sites.find((s) => String(s.id) === String(siteId)) : null;
 
-  const totalAccess =
-    selectedSiteObj
-      ? Number(selectedSiteObj.req_value || 0)
-      : Number(slAdv?.access.access || 0);
+  const totalAccess = selectedSiteObj
+    ? Number(selectedSiteObj.req_value || 0)
+    : Number(slAdv?.access.access || 0);
 
   return {
     summary: {
@@ -527,10 +608,14 @@ export async function buildWafOverview(params: {
       targetCoords,
       fetchedAt: new Date().toISOString(),
     },
+    posture: slAdv?.posture || EMPTY_POSTURE,
     trends: Array.from(bucketMap.values()),
     countries,
     statusCodes,
     endpoints,
+    siteStats,
+    clientOs: toBreakdown(osMap),
+    clientBrowsers: toBreakdown(browserMap),
     attackTypes,
     asns,
     ja4s,

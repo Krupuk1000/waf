@@ -23,6 +23,22 @@ export interface EndpointStat {
   source: "safeline" | "wazuh" | "mixed";
 }
 
+export interface SiteTrafficStat {
+  id: number;
+  name: string;
+  domain: string;
+  mode: number;
+  requests: number;
+  denied: number;
+  attacksInWindow: number;
+}
+
+export interface ClientBreakdownItem {
+  name: string;
+  count: number;
+  percentage: number;
+}
+
 export interface AttackTypeStat {
   ruleId: string;
   label: string;
@@ -99,7 +115,7 @@ export interface SafeLineSite {
   ports: string[];
   upstreams: string[];
   is_enabled: boolean;
-  mode: number; // 0 = Protect/Defense, 1 = Offline, 2 = Observe/Dryrun
+  mode: number;
   cert_id: number;
   req_value: number;
   denied_value: number;
@@ -107,6 +123,10 @@ export interface SafeLineSite {
   acl_enabled: boolean;
   cc_bot: boolean;
   challenge_is_enabled: boolean;
+  chaos_is_enabled: boolean;
+  wr_id: number;
+  exclude_paths: string[] | null;
+  exclude_content_type: string[] | null;
   health_state: Record<string, { state: number; error: string }>;
   updated_at: string;
 }
@@ -128,7 +148,7 @@ export interface SafeLineRecord {
   asn: string;
   asn_org: string;
   risk_level: number;
-  action: number; // 0 = Dryrun/Observe/Log, 1 = Deny/Block
+  action: number;
   rule_id: string;
   policy_name: string;
   ja4_fingerprint: string;
@@ -149,10 +169,27 @@ export interface SafeLineRecord {
   reason: string;
 }
 
+export interface SafeLineSecurityEvent {
+  id: number;
+  ip: string;
+  protocol: number;
+  host: string;
+  dst_port: number;
+  updated_at: number;
+  start_at: number;
+  end_at: number;
+  deny_count: number;
+  pass_count: number;
+  finished: boolean;
+  country: string;
+  province: string;
+  city: string;
+}
+
 export interface SafeLinePolicy {
   id: number;
   name: string;
-  action: number; // 0 = Allow, 1 = Deny, etc.
+  action: number;
   pattern: Array<Array<{ k: string; op: string; v: string[]; sub_k?: string }>>;
   is_enabled: boolean;
   builtin: boolean;
@@ -207,6 +244,50 @@ export interface SafeLineACLRule {
   use_global: boolean;
 }
 
+export interface SafeLineWaitingConfig {
+  id: number;
+  name: string;
+  is_enabled: boolean;
+  max_concurrent: number;
+  max_waiting: number;
+  session_timeout: number;
+  website_id: number;
+}
+
+export interface SafeLineChaosConfig {
+  id: number;
+  is_enabled: boolean;
+  website_id: number;
+  html_encryption: boolean;
+  html_fast_decryption: boolean;
+  js_encryption: boolean;
+  img_encryption: boolean;
+}
+
+export interface SecurityPostureSummary {
+  attack_deny: number;
+  attack_allow: number;
+  black_hit: number;
+  black_deny: number;
+  black_allow: number;
+  white_hit: number;
+  acl_hit: number;
+  waiting_hit: number;
+  challenge_deny: number;
+  challenge_allow: number;
+  auth_deny: number;
+  auth_allow: number;
+  intercept: {
+    block: number;
+    rate_limit: number;
+    challenge: number;
+    auth_defense: number;
+    offline: number;
+    blacklist: number;
+  };
+  attack_ip: number;
+}
+
 export interface AuditEntry {
   id: string;
   timestamp: string;
@@ -259,10 +340,14 @@ export interface WafOverviewResponse {
     targetCoords: { lat: number; lon: number };
     fetchedAt: string;
   };
+  posture: SecurityPostureSummary;
   trends: TrendBucket[];
   countries: CountryStat[];
   statusCodes: StatusStat[];
   endpoints: EndpointStat[];
+  siteStats: SiteTrafficStat[];
+  clientOs: ClientBreakdownItem[];
+  clientBrowsers: ClientBreakdownItem[];
   attackTypes: AttackTypeStat[];
   asns: AsnStat[];
   ja4s: Ja4Stat[];

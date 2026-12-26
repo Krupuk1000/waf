@@ -29,12 +29,13 @@ export default function EventDetailModal({
   const [detail, setDetail] = useState<SafeLineRecordDetail | null>(null);
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [blocking, setBlocking] = useState(false);
-  const [blockMessage, setBlockMessage] = useState<string | null>(null);
+  const [appealing, setAppealing] = useState(false);
+  const [feedback, setFeedback] = useState<string | null>(null);
 
   useEffect(() => {
     if (!event) return;
     setDetail(null);
-    setBlockMessage(null);
+    setFeedback(null);
     closeBtnRef.current?.focus();
 
     if (event.source === "safeline" && event.id.startsWith("sl:")) {
@@ -71,7 +72,7 @@ export default function EventDetailModal({
     }
     if (!event.srcip || event.srcip === "-") return;
     setBlocking(true);
-    setBlockMessage(null);
+    setFeedback(null);
     try {
       const res = await fetch("/api/waf/policies", {
         method: "POST",
@@ -80,17 +81,44 @@ export default function EventDetailModal({
       });
       const json = await res.json();
       if (!res.ok) {
-        setBlockMessage(`Gagal: ${json?.error || res.status}`);
+        setFeedback(`Gagal: ${json?.error || res.status}`);
         return;
       }
-      setBlockMessage(
+      setFeedback(
         `IP ${event.srcip} berhasil ditambahkan ke SafeLine Blocklist (Group #${json.groupId ?? "-"})`
       );
       onIpBlocked(event.srcip);
     } catch {
-      setBlockMessage("Gagal menghubungi API blokir SafeLine");
+      setFeedback("Gagal menghubungi API blokir SafeLine");
     } finally {
       setBlocking(false);
+    }
+  };
+
+  const handleAppeal = async () => {
+    if (!isAdmin) {
+      onRequireLogin();
+      return;
+    }
+    if (!event.id.startsWith("sl:")) return;
+    const slId = event.id.slice(3);
+    setAppealing(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(
+        `/api/waf/records/${encodeURIComponent(slId)}/appeal`,
+        { method: "POST" }
+      );
+      const json = await res.json();
+      if (!res.ok) {
+        setFeedback(`Gagal melaporkan False Positive: ${json?.error || res.status}`);
+        return;
+      }
+      setFeedback("Record berhasil ditandai sebagai False Positive di SafeLine.");
+    } catch {
+      setFeedback("Gagal menghubungi API appeal SafeLine");
+    } finally {
+      setAppealing(false);
     }
   };
 
@@ -120,10 +148,20 @@ export default function EventDetailModal({
               </h2>
             </div>
             <p className="mt-1 text-xs text-[#94a3b8] font-mono">
-              {formattedTime} WIB · Rule {event.ruleId} (Level {event.ruleLevel})
+              {formattedTime} WIB · Aturan {event.ruleId} (Level {event.ruleLevel})
             </p>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            {event.source === "safeline" && event.id.startsWith("sl:") && (
+              <button
+                type="button"
+                onClick={handleAppeal}
+                disabled={appealing}
+                className="min-h-[44px] rounded-md border border-[#243b67] bg-[#0f1d36] px-3 text-xs font-semibold text-[#cbd5e1] hover:bg-[#172c52] disabled:opacity-60"
+              >
+                {appealing ? "Mengirim..." : "Tandai False Positive"}
+              </button>
+            )}
             {event.srcip && event.srcip !== "-" && (
               <button
                 type="button"
@@ -145,12 +183,12 @@ export default function EventDetailModal({
           </div>
         </div>
 
-        {blockMessage && (
+        {feedback && (
           <div
             role="status"
             className="mt-3 rounded border border-[#1e4976] bg-[#0d2238] px-3 py-2 text-xs text-[#38bdf8]"
           >
-            {blockMessage}
+            {feedback}
           </div>
         )}
 
@@ -162,7 +200,7 @@ export default function EventDetailModal({
             </dd>
             {(detail?.asn_org || event.asnOrg) && (
               <p className="mt-0.5 text-[11px] text-[#cbd5e1]">
-                ASN {detail?.asn || ""} · {detail?.asn_org || event.asnOrg}
+                AS{detail?.asn || "-"} · {detail?.asn_org || event.asnOrg}
               </p>
             )}
           </div>
@@ -179,7 +217,7 @@ export default function EventDetailModal({
             )}
           </div>
           <div className="rounded bg-[#081020] p-3 border border-[#1a2b4c]">
-            <dt className="text-[#94a3b8]">Target Host / Server</dt>
+            <dt className="text-[#94a3b8]">Host / Server Tujuan</dt>
             <dd className="mt-1 font-mono text-sm text-[#38bdf8]">
               {event.host} ({event.agentName})
             </dd>
@@ -200,7 +238,7 @@ export default function EventDetailModal({
         </div>
 
         <div className="mt-3 rounded bg-[#081020] p-3 border border-[#1a2b4c] text-xs">
-          <p className="text-[#94a3b8]">Deskripsi Rule / Deteksi</p>
+          <p className="text-[#94a3b8]">Deskripsi Deteksi</p>
           <p className="mt-1 text-[#f1f5f9]">{event.ruleDescription}</p>
         </div>
 
@@ -241,7 +279,7 @@ export default function EventDetailModal({
 
         {event.fullLog && (
           <div className="mt-3 rounded bg-[#060b16] p-3 border border-[#1a2b4c] text-xs">
-            <p className="text-[#94a3b8] mb-1">Wazuh Raw Log</p>
+            <p className="text-[#94a3b8] mb-1">Log Mentah Wazuh</p>
             <pre className="whitespace-pre-wrap break-all font-mono text-[11px] leading-relaxed text-[#cbd5e1] max-h-48 overflow-y-auto">
               {event.fullLog}
             </pre>

@@ -106,7 +106,7 @@ export default function LoginModal({
               htmlFor="waf-username"
               className="block text-xs font-medium text-[#cbd5e1] mb-1.5"
             >
-              Username
+              Nama Pengguna
             </label>
             <input
               id="waf-username"
@@ -124,7 +124,7 @@ export default function LoginModal({
               htmlFor="waf-password"
               className="block text-xs font-medium text-[#cbd5e1] mb-1.5"
             >
-              Password
+              Kata Sandi
             </label>
             <input
               ref={inputRef}

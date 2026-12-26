@@ -46,10 +46,19 @@ export default function TrendChart({ trends }: TrendChartProps) {
   }));
 
   const buildPath = (pts: Array<{ x: number; y: number }>) =>
-    pts.map((p, idx) => `${idx === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(" ");
+    pts
+      .map(
+        (p, idx) =>
+          `${idx === 0 ? "M" : "L"}${p.x.toFixed(1)},${p.y.toFixed(1)}`
+      )
+      .join(" ");
 
   const accessLine = buildPath(accessPoints);
-  const accessArea = `${accessLine} L${accessPoints[accessPoints.length - 1].x.toFixed(1)},${(padTop + innerH).toFixed(1)} L${accessPoints[0].x.toFixed(1)},${(padTop + innerH).toFixed(1)} Z`;
+  const accessArea = `${accessLine} L${accessPoints[
+    accessPoints.length - 1
+  ].x.toFixed(1)},${(padTop + innerH).toFixed(1)} L${accessPoints[0].x.toFixed(
+    1
+  )},${(padTop + innerH).toFixed(1)} Z`;
   const attackLine = buildPath(attackPoints);
 
   const activeBucket = hoverIdx !== null ? trends[hoverIdx] : null;
@@ -61,7 +70,7 @@ export default function TrendChart({ trends }: TrendChartProps) {
         <div className="flex flex-wrap items-center gap-4">
           <span className="inline-flex items-center gap-1.5 text-[#cbd5e1]">
             <span className="h-2 w-4 rounded-sm bg-[#38bdf8]" aria-hidden="true" />
-            Trafik Access (Puncak: {maxAccess.toLocaleString("id-ID")})
+            Trafik Akses (Puncak: {maxAccess.toLocaleString("id-ID")})
           </span>
           <span className="inline-flex items-center gap-1.5 text-[#cbd5e1]">
             <span className="h-2 w-4 rounded-sm bg-[#fbbf24]" aria-hidden="true" />
@@ -70,7 +79,8 @@ export default function TrendChart({ trends }: TrendChartProps) {
         </div>
         {activeBucket && (
           <div className="font-mono text-[11px] text-[#f1f5f9] bg-[#081020] border border-[#243b67] rounded px-2 py-0.5">
-            {activeBucket.label} WIB · Access {activeBucket.access.toLocaleString("id-ID")} · WAF{" "}
+            {activeBucket.label} WIB · Akses{" "}
+            {activeBucket.access.toLocaleString("id-ID")} · WAF{" "}
             {activeBucket.attacks.toLocaleString("id-ID")} · Wazuh{" "}
             {activeBucket.wazuh.toLocaleString("id-ID")}
           </div>
@@ -84,7 +94,6 @@ export default function TrendChart({ trends }: TrendChartProps) {
           role="img"
           aria-label="Grafik tren trafik dan deteksi serangan WAF"
         >
-          {/* Horizontal guides */}
           {[0, 0.5, 1].map((frac) => {
             const y = padTop + innerH * (1 - frac);
             const val = Math.round(maxAccess * frac);
@@ -112,7 +121,6 @@ export default function TrendChart({ trends }: TrendChartProps) {
             );
           })}
 
-          {/* Access area & line */}
           <path d={accessArea} fill="rgba(56, 189, 248, 0.14)" />
           <path
             d={accessLine}
@@ -121,8 +129,6 @@ export default function TrendChart({ trends }: TrendChartProps) {
             strokeWidth={2}
             strokeLinejoin="round"
           />
-
-          {/* Attack line */}
           <path
             d={attackLine}
             fill="none"
@@ -131,7 +137,6 @@ export default function TrendChart({ trends }: TrendChartProps) {
             strokeLinejoin="round"
           />
 
-          {/* X-axis labels and hover columns */}
           {trends.map((t, i) => {
             const x = padLeft + i * stepX;
             const showLabel = i % labelStride === 0 || i === trends.length - 1;

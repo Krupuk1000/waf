@@ -1,19 +1,11 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
-import type { AlertSettings, AuditEntry, TimeWindow } from "@/lib/types";
+import { useWaf } from "@/context/WafContext";
+import type { AlertSettings, AuditEntry } from "@/lib/types";
 
-interface ReportsAuditViewProps {
-  windowRange: TimeWindow;
-  isAdmin: boolean;
-  onRequireLogin: () => void;
-}
-
-export default function ReportsAuditView({
-  windowRange,
-  isAdmin,
-  onRequireLogin,
-}: ReportsAuditViewProps) {
+export default function ReportsView() {
+  const { windowRange, adminUser, openLogin } = useWaf();
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
   const [settings, setSettings] = useState<AlertSettings>({
     telegramEnabled: false,
@@ -55,8 +47,8 @@ export default function ReportsAuditView({
 
   const handleSaveSettings = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!isAdmin) {
-      onRequireLogin();
+    if (!adminUser) {
+      openLogin();
       return;
     }
     setSaving(true);
@@ -81,8 +73,8 @@ export default function ReportsAuditView({
   };
 
   const handleTestAlert = async () => {
-    if (!isAdmin) {
-      onRequireLogin();
+    if (!adminUser) {
+      openLogin();
       return;
     }
     setSaving(true);
@@ -117,12 +109,11 @@ export default function ReportsAuditView({
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
-        {/* Executive Security Report */}
         <section className="lg:col-span-6 rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4 space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <h2 className="text-sm font-bold text-[#f1f5f9]">
-                Executive Security Report ({windowRange})
+                Laporan Keamanan Eksekutif ({windowRange})
               </h2>
               <p className="text-xs text-[#94a3b8]">
                 Referensi Kepatuhan IKASANDI BSSN 2026 — Proteksi #7 WAF
@@ -139,7 +130,7 @@ export default function ReportsAuditView({
           {reportPreview && (
             <div className="grid grid-cols-2 gap-2.5 text-xs">
               <div className="rounded border border-[#1a2b4c] bg-[#081020] p-3">
-                <p className="text-[#94a3b8]">Total Access / PV</p>
+                <p className="text-[#94a3b8]">Total Akses / PV</p>
                 <p className="mt-1 font-mono text-base font-bold text-[#f1f5f9]">
                   {Number(reportPreview.summary?.totalAccess || 0).toLocaleString(
                     "id-ID"
@@ -188,7 +179,6 @@ export default function ReportsAuditView({
           )}
         </section>
 
-        {/* Alerting Config */}
         <section className="lg:col-span-6 rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4 space-y-3">
           <h2 className="text-sm font-bold text-[#f1f5f9]">
             Notifikasi Alert Telegram &amp; Webhook
@@ -211,7 +201,7 @@ export default function ReportsAuditView({
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               <div>
                 <label className="block text-[#94a3b8] mb-1">
-                  Telegram Bot Token
+                  Token Bot Telegram
                 </label>
                 <input
                   type="text"
@@ -228,7 +218,7 @@ export default function ReportsAuditView({
               </div>
               <div>
                 <label className="block text-[#94a3b8] mb-1">
-                  Telegram Chat ID
+                  ID Chat Telegram
                 </label>
                 <input
                   type="text"
@@ -247,7 +237,7 @@ export default function ReportsAuditView({
 
             <div>
               <label className="block text-[#94a3b8] mb-1">
-                Webhook URL (Opsional)
+                URL Webhook (Opsional)
               </label>
               <input
                 type="url"
@@ -281,20 +271,19 @@ export default function ReportsAuditView({
         </section>
       </div>
 
-      {/* Audit Log */}
       <section className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4">
         <h3 className="text-xs font-bold uppercase tracking-wider text-[#cbd5e1] mb-3">
-          Admin Audit Log (Command Center Actions)
+          Log Audit Aktivitas Admin
         </h3>
         <div className="overflow-x-auto max-h-[320px] overflow-y-auto rounded border border-[#1a2b4c]">
           <table className="w-full min-w-[640px] border-collapse text-left text-xs">
             <thead className="sticky top-0 bg-[#081020] text-[11px] uppercase text-[#94a3b8] border-b border-[#1a2b4c]">
               <tr>
                 <th className="px-3 py-2">Waktu (WIB)</th>
-                <th className="px-3 py-2">Actor</th>
+                <th className="px-3 py-2">Pelaku</th>
                 <th className="px-3 py-2">Aksi</th>
                 <th className="px-3 py-2">Target</th>
-                <th className="px-3 py-2">Detail</th>
+                <th className="px-3 py-2">Keterangan</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#13203b]">
