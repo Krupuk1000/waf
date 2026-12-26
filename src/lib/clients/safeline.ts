@@ -546,6 +546,20 @@ export async function updateSafeLineSiteAcl(
   return requestSafeLine("PUT", `/api/open/site/${siteId}/acl/${aclId}`, rule);
 }
 
+export async function updateSafeLineSiteAclsBulk(
+  siteId: number,
+  rules: SafeLineACLRule[],
+  useGlobal: boolean
+): Promise<unknown> {
+  const payload = useGlobal
+    ? { use_global: true }
+    : {
+        use_global: false,
+        rules: rules.map((r) => ({ ...r, use_global: false })),
+      };
+  return requestSafeLine("PUT", `/api/open/site/${siteId}/acl`, payload);
+}
+
 export async function deleteSafeLineSiteAcl(
   siteId: number,
   aclId: number
@@ -588,9 +602,16 @@ export async function getSafeLineBotRecords(): Promise<{
     requestSafeLine<any>("GET", "/api/open/records/waiting?page=1&page_size=25").catch(() => ({ data: [] })),
     requestSafeLine<any>("GET", "/api/open/records/acl?page=1&page_size=25").catch(() => ({ data: [] })),
   ]);
+  const sanitizeAclLog = (row: any) => ({
+    ...row,
+    province: translateSafeLineText(row?.province, ""),
+    city: translateSafeLineText(row?.city, ""),
+    reason: translateSafeLineText(row?.reason, row?.reason || "Rate Limit"),
+    site_comment: translateSafeLineText(row?.site_comment, row?.site_comment || ""),
+  });
   return {
     challengeLogs: Array.isArray(ch?.data) ? ch.data : [],
     waitingLogs: Array.isArray(wt?.data) ? wt.data : [],
-    aclLogs: Array.isArray(acl?.data) ? acl.data : [],
+    aclLogs: Array.isArray(acl?.data) ? acl.data.map(sanitizeAclLog) : [],
   };
 }

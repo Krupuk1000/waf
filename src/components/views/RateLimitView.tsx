@@ -2,6 +2,7 @@
 
 import React, { useCallback, useEffect, useState } from "react";
 import {
+  Alert,
   App as AntdApp,
   Button,
   Card,
@@ -20,6 +21,7 @@ import {
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useWaf } from "@/context/WafContext";
+import { formatWibDateTime } from "@/lib/formatTime";
 import type { SafeLineACLRule } from "@/lib/types";
 
 const { Text } = Typography;
@@ -30,15 +32,40 @@ interface HttpFloodSite {
   domains: string[];
   mode: number;
   acl_enabled: boolean;
+  use_global?: boolean;
   acls: SafeLineACLRule[];
 }
 
+interface AclLogItem {
+  id?: number;
+  ip?: string;
+  period?: number;
+  count?: number;
+  denied_count?: number;
+  created_at?: string;
+  country?: string;
+  city?: string;
+  reason?: string;
+  result?: string;
+  site_id?: number;
+  site_server_names?: string[];
+  site_comment?: string;
+  block_min?: number;
+}
+
+const RULE_TYPE_LABELS: Record<string, { label: string; color: string }> = {
+  req: { label: "Frekuensi Akses", color: "blue" },
+  attack: { label: "Frekuensi Serangan", color: "red" },
+  error: { label: "Frekuensi Error", color: "orange" },
+};
+
 export default function RateLimitView() {
   const { message } = AntdApp.useApp();
-  const { userRole, openLogin } = useWaf();
+  const { userRole, openLogin, fetchData } = useWaf();
+  const [globalAcls, setGlobalAcls] = useState<SafeLineACLRule[]>([]);
   const [sites, setSites] = useState<HttpFloodSite[]>([]);
-  const [aclLogs, setAclLogs] = useState<any[]>([]);
-  const [selectedSiteId, setSelectedSiteId] = useState<number>(11);
+  const [aclLogs, setAclLogs] = useState<AclLogItem[]>([]);
+  const [selectedSiteId, setSelectedSiteId] = useState<number>(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
   const [editingRule, setEditingRule] = useState<SafeLineACLRule | null>(null);
@@ -50,11 +77,16 @@ export default function RateLimitView() {
       const res = await fetch("/api/waf/http-flood", { cache: "no-store" });
       const json = await res.json();
       if (!res.ok) throw new Error(json?.error || `HTTP ${res.status}`);
+      setGlobalAcls(json.globalAcls || []);
       const list: HttpFloodSite[] = json.sites || [];
       setSites(list);
       setAclLogs(json.aclLogs || []);
-      if (list.length > 0 && !list.some((s) => s.id === selectedSiteId)) {
-        setSelectedSiteId(list[0].id);
+      if (
+        selectedSiteId !== 0 &&
+        list.length > 0 &&
+        !list.some((s) => s.id === selectedSiteId)
+      ) {
+        setSelectedSiteId(0);
       }
     } catch (err) {
       message.error(
@@ -72,11 +104,11 @@ export default function RateLimitView() {
   const mutate = async (payload: Record<string, unknown>, okMessage: string) => {
     if (userRole === "viewer") {
       message.warning("Role Viewer hanya memiliki akses baca.");
-      return;
+      return false;
     }
     if (!userRole) {
       openLogin();
-      return;
+      return false;
     }
     setBusy(true);
     try {
@@ -87,36 +119,58 @@ export default function RateLimitView() {
       });
       const json = await res.json();
       if (!res.ok) {
-        message.error(json?.error || `HTTP ${res.status}`);
-        return;
+        message.error(
+          json?.detail
+            ? `${json?.error || "Gagal"}: ${json.detail}`
+            : json?.error || `HTTP ${res.status}`
+        );
+        return false;
       }
       message.success(okMessage);
       await loadData();
+      fetchData(true, false);
+      return true;
     } finally {
       setBusy(false);
     }
   };
 
   const activeSite =
-    sites.find((s) => s.id === selectedSiteId) || sites[0] || null;
+    selectedSiteId === 0
+      ? null
+      : sites.find((s) => s.id === selectedSiteId) || null;
+  const activeRules = selectedSiteId === 0 ? globalAcls : activeSite?.acls || [];
+  const activeTitle =
+    selectedSiteId === 0
+      ? "Global (Semua Situs Mengikuti Global)"
+      : `Situs #${activeSite?.id ?? selectedSiteId} · ${activeSite?.domains[0] || activeSite?.name || ""}`;
 
   const columns: ColumnsType<SafeLineACLRule> = [
     {
       title: "Nama Aturan",
       dataIndex: "name",
-      render: (name: string) => <Text strong>{name}</Text>,
+      render: (name: string, r) => (
+        <Space size={6}>
+          <Text strong>{name}</Text>
+          {r.built_in && <Tag className="m-0">Bawaan</Tag>}
+        </Space>
+      ),
     },
     {
       title: "Tipe",
       dataIndex: "type",
-      width: 100,
-      render: (t: string) => <Tag>{t}</Tag>,
+      width: 155,
+      render: (t: string) => {
+        const meta = RULE_TYPE_LABELS[t] || { label: t, color: "default" };
+        return <Tag color={meta.color}>{meta.label}</Tag>;
+      },
     },
     {
       title: "Batas & Periode",
       key: "limit",
+      width: 155,
       render: (_, r) => (
-        <Text code>
+        <Text code className="whitespace-nowrap" style={{ whiteSpace: "nowrap" }}>
           {r.count} req / {r.period} dtk
         </Text>
       ),
@@ -124,10 +178,13 @@ export default function RateLimitView() {
     {
       title: "Aksi & Durasi",
       key: "action",
+      width: 185,
       render: (_, r) => (
-        <Space size="small">
-          <Tag color={r.action === "block" ? "red" : "orange"}>{r.action}</Tag>
-          <Text type="secondary" className="text-xs">
+        <Space size="small" style={{ whiteSpace: "nowrap" }}>
+          <Tag color={r.action === "block" ? "red" : "orange"} className="m-0">
+            {r.action === "block" ? "Blokir" : "Challenge"}
+          </Tag>
+          <Text type="secondary" className="text-xs whitespace-nowrap">
             {r.block_min} mnt
           </Text>
         </Space>
@@ -145,7 +202,7 @@ export default function RateLimitView() {
             mutate(
               {
                 op: "acl-toggle",
-                siteId: activeSite?.id,
+                siteId: selectedSiteId,
                 aclId: r.id,
                 enabled: checked,
               },
@@ -184,7 +241,7 @@ export default function RateLimitView() {
                 mutate(
                   {
                     op: "acl-delete",
-                    siteId: activeSite?.id,
+                    siteId: selectedSiteId,
                     aclId: r.id,
                   },
                   `Aturan "${r.name}" dihapus.`
@@ -201,25 +258,88 @@ export default function RateLimitView() {
     },
   ];
 
+  const logCols: ColumnsType<AclLogItem> = [
+    {
+      title: "Waktu (WIB)",
+      dataIndex: "created_at",
+      width: 185,
+      render: (ts?: string) => (
+        <Text code className="text-xs whitespace-nowrap" style={{ whiteSpace: "nowrap" }}>
+          {ts ? formatWibDateTime(ts) : "-"}
+        </Text>
+      ),
+    },
+    {
+      title: "IP Penyerang",
+      dataIndex: "ip",
+      width: 165,
+      render: (ip?: string) => (
+        <Text strong code className="font-mono-num whitespace-nowrap" style={{ whiteSpace: "nowrap" }}>
+          {ip || "-"}
+        </Text>
+      ),
+    },
+    {
+      title: "Situs / Alasan",
+      key: "site_reason",
+      render: (_, r) => (
+        <div>
+          <Text strong className="text-xs">
+            {r.site_server_names?.[0] || r.site_comment || `Situs #${r.site_id ?? "-"}`}
+          </Text>
+          <div className="text-[11px] opacity-75">{r.reason || "-"}</div>
+        </div>
+      ),
+    },
+    {
+      title: "Pemicu / Blokir",
+      key: "counts",
+      width: 165,
+      render: (_, r) => (
+        <Text code className="whitespace-nowrap" style={{ whiteSpace: "nowrap" }}>
+          {r.count ?? 0} req / {r.period ?? 0} dtk ({r.denied_count ?? 0} blokir)
+        </Text>
+      ),
+    },
+    {
+      title: "Hasil",
+      dataIndex: "result",
+      width: 120,
+      render: (res?: string, r?: AclLogItem) => (
+        <Tag color="red" className="m-0 whitespace-nowrap">
+          {res || "Diblokir"} ({r?.block_min ?? 0} mnt)
+        </Tag>
+      ),
+    },
+  ];
+
+  const globalActiveCount = globalAcls.filter((a) => a.enabled).length;
+
   return (
     <div className="space-y-4">
       <Card
         size="small"
         title="HTTP Flood — Rate Limiting (Pembatasan Frekuensi Akses)"
         extra={
-          <Space>
+          <Space wrap>
             <Select
               value={selectedSiteId}
-              style={{ minWidth: 220 }}
+              style={{ minWidth: 250 }}
               onChange={(val) => {
                 setSelectedSiteId(val);
                 setEditingRule(null);
                 form.resetFields();
               }}
-              options={sites.map((s) => ({
-                value: s.id,
-                label: `Situs #${s.id} · ${s.domains[0] || s.name}`,
-              }))}
+              options={[
+                {
+                  value: 0,
+                  label: "Global (#0) · Berlaku ke Situs Default",
+                },
+                ...sites.map((s) => ({
+                  value: s.id,
+                  label: `Situs #${s.id} · ${s.domains[0] || s.name}`,
+                })),
+              ]}
             />
             <Button onClick={loadData} loading={loading}>
               Muat Ulang
@@ -228,9 +348,40 @@ export default function RateLimitView() {
         }
       >
         <Row gutter={[12, 12]}>
+          <Col xs={24} sm={12} xl={6}>
+            <Card
+              size="small"
+              hoverable
+              onClick={() => {
+                setSelectedSiteId(0);
+                setEditingRule(null);
+                form.resetFields();
+              }}
+              style={{
+                borderLeft: `4px solid ${globalActiveCount > 0 ? "#52c41a" : "#d9d9d9"}`,
+                ...(selectedSiteId === 0
+                  ? { borderColor: "#1677ff", borderWidth: 2 }
+                  : {}),
+              }}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <Tag color="blue" className="m-0">
+                  Global (#0)
+                </Tag>
+                <Tag color={globalActiveCount > 0 ? "green" : "default"} className="m-0">
+                  {globalActiveCount > 0
+                    ? `${globalActiveCount}/${globalAcls.length} aktif`
+                    : "Nonaktif"}
+                </Tag>
+              </div>
+              <div className="mt-1 font-medium truncate">
+                Aturan Default Semua Situs
+              </div>
+            </Card>
+          </Col>
+
           {sites.map((s) => {
-            const activeCount = s.acls.filter((a) => a.enabled).length;
-            const selected = s.id === activeSite?.id;
+            const selected = s.id === selectedSiteId;
             return (
               <Col xs={24} sm={12} xl={6} key={s.id}>
                 <Card
@@ -241,14 +392,25 @@ export default function RateLimitView() {
                     setEditingRule(null);
                     form.resetFields();
                   }}
-                  style={
-                    selected ? { borderColor: "#1677ff", borderWidth: 2 } : undefined
-                  }
+                  style={{
+                    borderLeft: `4px solid ${s.acl_enabled ? "#52c41a" : "#d9d9d9"}`,
+                    ...(selected
+                      ? { borderColor: "#1677ff", borderWidth: 2 }
+                      : {}),
+                  }}
                 >
-                  <div className="flex items-center justify-between">
-                    <Text code>Situs #{s.id}</Text>
-                    <Tag color={activeCount > 0 ? "green" : "default"}>
-                      {activeCount}/{s.acls.length} aktif
+                  <div className="flex items-center justify-between gap-1">
+                    <Space size={4}>
+                      <Text code>#{s.id}</Text>
+                      <Tag
+                        color={s.use_global ? "blue" : "purple"}
+                        className="m-0"
+                      >
+                        {s.use_global ? "Global" : "Kustom"}
+                      </Tag>
+                    </Space>
+                    <Tag color={s.acl_enabled ? "green" : "default"} className="m-0">
+                      {s.acl_enabled ? "Rate Limit Aktif" : "Nonaktif"}
                     </Tag>
                   </div>
                   <div className="mt-1 font-medium truncate">
@@ -261,27 +423,61 @@ export default function RateLimitView() {
         </Row>
       </Card>
 
+      {selectedSiteId > 0 && activeSite?.use_global && (
+        <Alert
+          type="info"
+          showIcon
+          message={`Situs #${selectedSiteId} saat ini mengikuti aturan Global (#0)`}
+          description="Mengaktifkan atau mengedit aturan di situs ini akan otomatis mengalihkannya ke konfigurasi Kustom Per-Situs sehingga langsung berlaku di SafeLine."
+        />
+      )}
+
       <Card
         size="small"
         title={
           editingRule
-            ? `Edit Aturan Rate Limiting (#${editingRule.id})`
-            : `Tambah Aturan Rate Limiting — Situs #${activeSite?.id ?? selectedSiteId}`
+            ? `Edit Aturan Rate Limiting (#${editingRule.id}) — ${activeTitle}`
+            : `Tambah Aturan Kustom — ${activeTitle}`
         }
         extra={
-          editingRule ? (
-            <Button
-              size="small"
-              onClick={() => {
-                setEditingRule(null);
-                form.resetFields();
-              }}
-            >
-              Batal Edit
-            </Button>
-          ) : null
+          <Space size="small">
+            {selectedSiteId > 0 && activeSite && !activeSite.use_global && (
+              <Popconfirm
+                title={`Kembalikan Situs #${selectedSiteId} ke aturan Global?`}
+                onConfirm={() =>
+                  mutate(
+                    { op: "acl-use-global", siteId: selectedSiteId },
+                    `Situs #${selectedSiteId} dikembalikan mengikuti aturan Global.`
+                  )
+                }
+              >
+                <Button size="small">Ikuti Global</Button>
+              </Popconfirm>
+            )}
+            {editingRule && (
+              <Button
+                size="small"
+                onClick={() => {
+                  setEditingRule(null);
+                  form.resetFields();
+                }}
+              >
+                Batal Edit
+              </Button>
+            )}
+          </Space>
         }
       >
+        {!editingRule && (
+          <Alert
+            type="warning"
+            showIcon
+            style={{ marginBottom: 12 }}
+            message="Pengaturan di SafeLine Community Edition"
+            description="Mengaktifkan & mengubah batas 3 aturan bawaan (Frekuensi Akses, Serangan, Error) berfungsi penuh di Global maupun per situs. Penambahan aturan baru tambahan membutuhkan lisensi SafeLine Pro/Business."
+          />
+        )}
+
         <Form
           form={form}
           layout="vertical"
@@ -294,10 +490,10 @@ export default function RateLimitView() {
           }}
           onFinish={async (vals) => {
             if (editingRule) {
-              await mutate(
+              const ok = await mutate(
                 {
                   op: "acl-update",
-                  siteId: activeSite?.id ?? selectedSiteId,
+                  siteId: selectedSiteId,
                   aclId: editingRule.id,
                   name: vals.name,
                   period: vals.period,
@@ -308,13 +504,15 @@ export default function RateLimitView() {
                 },
                 `Aturan "${vals.name}" diperbarui.`
               );
-              setEditingRule(null);
-              form.resetFields();
+              if (ok) {
+                setEditingRule(null);
+                form.resetFields();
+              }
             } else {
-              await mutate(
+              const ok = await mutate(
                 {
                   op: "acl-create",
-                  siteId: activeSite?.id ?? selectedSiteId,
+                  siteId: selectedSiteId,
                   name: vals.name,
                   type: vals.type,
                   period: vals.period,
@@ -324,7 +522,7 @@ export default function RateLimitView() {
                 },
                 `Aturan "${vals.name}" ditambahkan.`
               );
-              form.resetFields(["name"]);
+              if (ok) form.resetFields(["name"]);
             }
           }}
         >
@@ -345,7 +543,7 @@ export default function RateLimitView() {
                   options={[
                     { value: "req", label: "Frekuensi Akses" },
                     { value: "attack", label: "Frekuensi Serangan" },
-                    { value: "status", label: "Frekuensi Error" },
+                    { value: "error", label: "Frekuensi Error" },
                   ]}
                 />
               </Form.Item>
@@ -388,31 +586,27 @@ export default function RateLimitView() {
 
       <Card
         size="small"
-        title={`Daftar Aturan Rate Limiting — Situs #${activeSite?.id ?? selectedSiteId}`}
+        title={`Daftar Aturan Rate Limiting — ${activeTitle}`}
       >
         <Table
           size="small"
           rowKey="id"
           loading={loading}
           columns={columns}
-          dataSource={activeSite?.acls || []}
+          dataSource={activeRules}
           pagination={false}
-          scroll={{ x: 640 }}
+          scroll={{ x: "max-content" }}
         />
       </Card>
 
       <Card size="small" title={`Riwayat Pemicuan Rate Limiting (${aclLogs.length})`}>
         <Table
           size="small"
-          rowKey={(_, idx) => String(idx)}
+          rowKey={(r, idx) => String(r.id ?? idx)}
+          columns={logCols}
           dataSource={aclLogs}
+          scroll={{ x: "max-content" }}
           pagination={{ pageSize: 10 }}
-          columns={[
-            {
-              title: "Detail Log Rate Limit",
-              render: (_, r) => <Text code>{JSON.stringify(r)}</Text>,
-            },
-          ]}
         />
       </Card>
     </div>

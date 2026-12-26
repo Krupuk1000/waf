@@ -7,6 +7,7 @@ import {
   getSafeLineSiteAcl,
   setSafeLineSiteChallenge,
   updateSafeLineSiteAcl,
+  updateSafeLineSiteAclsBulk,
   updateSafeLineSiteExcludes,
   updateSafeLineSiteWaiting,
 } from "@/lib/clients/safeline";
@@ -24,7 +25,7 @@ export async function POST(request: NextRequest) {
   try {
     const body = await request.json();
     const op = String(body?.op || "");
-    const siteId = Number(body?.siteId || 0);
+    const siteId = Number(body?.siteId ?? -1);
 
     if (op === "healthcheck") {
       const upstreams = Array.isArray(body?.upstreams) ? body.upstreams : [];
@@ -33,7 +34,17 @@ export async function POST(request: NextRequest) {
       return NextResponse.json({ ok: true, result });
     }
 
-    if (!siteId || siteId < 1) {
+    const ALLOWS_GLOBAL_SITE = new Set([
+      "acl-toggle",
+      "acl-update",
+      "acl-create",
+      "acl-delete",
+    ]);
+
+    if (
+      !Number.isInteger(siteId) ||
+      siteId < (ALLOWS_GLOBAL_SITE.has(op) ? 0 : 1)
+    ) {
       return NextResponse.json({ error: "Site ID tidak valid" }, { status: 400 });
     }
 
@@ -105,23 +116,28 @@ export async function POST(request: NextRequest) {
 
     if (op === "acl-toggle") {
       const aclId = Number(body?.aclId);
+      const enabled = Boolean(body?.enabled);
       const list = await getSafeLineSiteAcl(siteId);
       const target = list.find((a) => a.id === aclId);
       if (!target) {
         return NextResponse.json({ error: "Rule ACL tidak ditemukan" }, { status: 404 });
       }
-      await updateSafeLineSiteAcl(siteId, aclId, {
-        ...target,
-        enabled: Boolean(body?.enabled),
-      });
+      if (siteId === 0) {
+        await updateSafeLineSiteAcl(0, aclId, { ...target, enabled });
+      } else {
+        const nextList = list.map((a) =>
+          a.id === aclId ? { ...a, enabled, use_global: false } : { ...a, use_global: false }
+        );
+        await updateSafeLineSiteAclsBulk(siteId, nextList, false);
+      }
       await appendAuditEntry({
         actor: session.user,
         action: "ACL_TOGGLE",
         target: `site:${siteId}/acl:${aclId}`,
-        detail: `${Boolean(body?.enabled) ? "Enabled" : "Disabled"} ACL "${target.name}"`,
+        detail: `${enabled ? "Enabled" : "Disabled"} ACL "${target.name}" (${siteId === 0 ? "Global" : "Per-Site"})`,
         status: "success",
       });
-      return NextResponse.json({ ok: true });
+      return NextResponse.json({ ok: true, siteId, aclId, enabled });
     }
 
     if (op === "acl-update") {
@@ -131,7 +147,7 @@ export async function POST(request: NextRequest) {
       if (!target) {
         return NextResponse.json({ error: "Rule ACL tidak ditemukan" }, { status: 404 });
       }
-      await updateSafeLineSiteAcl(siteId, aclId, {
+      const patched = {
         ...target,
         name: String(body?.name ?? target.name).trim() || target.name,
         period: Math.max(1, Number(body?.period ?? target.period)),
@@ -139,12 +155,32 @@ export async function POST(request: NextRequest) {
         block_min: Math.max(1, Number(body?.block_min ?? target.block_min)),
         action: String(body?.action ?? target.action),
         enabled: body?.enabled !== undefined ? Boolean(body.enabled) : target.enabled,
-      });
+      };
+      if (siteId === 0) {
+        await updateSafeLineSiteAcl(0, aclId, patched);
+      } else {
+        const nextList = list.map((a) =>
+          a.id === aclId ? { ...patched, use_global: false } : { ...a, use_global: false }
+        );
+        await updateSafeLineSiteAclsBulk(siteId, nextList, false);
+      }
       await appendAuditEntry({
         actor: session.user,
         action: "ACL_UPDATE",
         target: `site:${siteId}/acl:${aclId}`,
-        detail: `Updated ACL "${target.name}" (${body?.count ?? target.count} req / ${body?.period ?? target.period}s)`,
+        detail: `Updated ACL "${target.name}" (${patched.count} req / ${patched.period}s)`,
+        status: "success",
+      });
+      return NextResponse.json({ ok: true });
+    }
+
+    if (op === "acl-use-global") {
+      await updateSafeLineSiteAclsBulk(siteId, [], true);
+      await appendAuditEntry({
+        actor: session.user,
+        action: "ACL_USE_GLOBAL",
+        target: `site:${siteId}`,
+        detail: `Switched site #${siteId} rate limiting back to Global rules`,
         status: "success",
       });
       return NextResponse.json({ ok: true });
