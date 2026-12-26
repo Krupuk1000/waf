@@ -94,11 +94,12 @@ function formatPatternText(
       group
         .map((c) => {
           const vals = Array.isArray(c.v) ? c.v : [];
-          if (c.k === "src_ip" && c.op === "in") {
+          if (c.k === "src_ip" && (c.op === "in" || c.op === "not_in")) {
             const names = vals.map(
               (id) => groupMap.get(Number(id)) || `Grup #${id}`
             );
-            return `IP Sumber ∈ ${names.join(", ")}`;
+            const sym = c.op === "not_in" ? "∉" : "∈";
+            return `IP Sumber ${sym} ${names.join(", ")}`;
           }
           return `${c.k} ${c.op} ${vals.join(", ")}`;
         })
