@@ -60,6 +60,7 @@ export default function ChangePasswordModal({
   return (
     <Modal
       open={open}
+      style={{ top: 20 }}
       onCancel={() => {
         setFeedback(null);
         form.resetFields();

@@ -353,6 +353,7 @@ export default function SitesView() {
 
       <Modal
         open={Boolean(editingSite)}
+        style={{ top: 20 }}
         onCancel={() => setEditingSite(null)}
         onOk={handleSaveExcludes}
         confirmLoading={busySiteId === editingSite?.id}

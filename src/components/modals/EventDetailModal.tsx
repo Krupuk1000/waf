@@ -125,6 +125,7 @@ export default function EventDetailModal({
       open={Boolean(event)}
       onCancel={onClose}
       width={780}
+      style={{ top: 20 }}
       title={
         <Space>
           <Tag color={event.source === "safeline" ? "blue" : "orange"}>

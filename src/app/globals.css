@@ -19,3 +19,7 @@ body {
   font-family: var(--font-mono), ui-monospace, monospace;
   font-variant-numeric: tabular-nums;
 }
+
+.ant-modal {
+  top: 20px;
+}
