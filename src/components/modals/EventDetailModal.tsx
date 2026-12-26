@@ -20,6 +20,8 @@ interface SafeLineRecordDetail extends SafeLineRecord {
   countryCode?: string;
   countryName?: string;
   ruleLabel?: string;
+  ipBlocked?: boolean;
+  falsePositive?: boolean;
 }
 
 export default function EventDetailModal({
@@ -33,6 +35,8 @@ export default function EventDetailModal({
   const [loadingDetail, setLoadingDetail] = useState(false);
   const [blocking, setBlocking] = useState(false);
   const [appealing, setAppealing] = useState(false);
+  const [blockedNow, setBlockedNow] = useState(false);
+  const [appealedNow, setAppealedNow] = useState(false);
   const [feedback, setFeedback] = useState<{
     type: "success" | "error";
     text: string;
@@ -42,6 +46,8 @@ export default function EventDetailModal({
     if (!event) return;
     setDetail(null);
     setFeedback(null);
+    setBlockedNow(false);
+    setAppealedNow(false);
 
     if (event.source === "safeline" && event.id.startsWith("sl:")) {
       const slId = event.id.slice(3);
@@ -57,6 +63,10 @@ export default function EventDetailModal({
   }, [event]);
 
   if (!event) return null;
+
+  const isIpBlocked = blockedNow || Boolean(detail?.ipBlocked ?? event.ipBlocked);
+  const isFalsePositive =
+    appealedNow || Boolean(detail?.falsePositive ?? event.falsePositive);
 
   const formattedTime = formatWibDateTime(event.timestamp);
 
@@ -84,11 +94,13 @@ export default function EventDetailModal({
         });
         return;
       }
+      setBlockedNow(true);
       setFeedback({
         type: "success",
         text: `IP ${event.srcip} ditambahkan ke SafeLine Blocklist (Group #${json.groupId ?? "-"})`,
       });
       onIpBlocked(event.srcip);
+      window.dispatchEvent(new CustomEvent("rsmm-waf-mutated"));
     } finally {
       setBlocking(false);
     }
@@ -118,10 +130,12 @@ export default function EventDetailModal({
         });
         return;
       }
+      setAppealedNow(true);
       setFeedback({
         type: "success",
         text: "Record ditandai sebagai False Positive di SafeLine.",
       });
+      window.dispatchEvent(new CustomEvent("rsmm-waf-mutated"));
     } finally {
       setAppealing(false);
     }
@@ -134,18 +148,32 @@ export default function EventDetailModal({
       width={780}
       style={{ top: 20 }}
       title={
-        <Space>
+        <Space wrap>
           <Tag color={event.source === "safeline" ? "blue" : "orange"}>
             {event.source === "safeline" ? "SafeLine WAF" : "Wazuh SIEM"}
           </Tag>
           <span>Inspeksi Payload &amp; Log Serangan</span>
+          {isIpBlocked && (
+            <Tag color="red" className="m-0">
+              IP Terblokir
+            </Tag>
+          )}
+          {isFalsePositive && (
+            <Tag color="gold" className="m-0">
+              False Positive
+            </Tag>
+          )}
         </Space>
       }
       footer={
         <Space wrap>
           {event.source === "safeline" && event.id.startsWith("sl:") && (
-            <Button onClick={handleAppeal} loading={appealing}>
-              Tandai False Positive
+            <Button
+              onClick={handleAppeal}
+              loading={appealing}
+              disabled={isFalsePositive}
+            >
+              {isFalsePositive ? "Sudah False Positive" : "Tandai False Positive"}
             </Button>
           )}
           {event.srcip && event.srcip !== "-" && (
@@ -154,8 +182,11 @@ export default function EventDetailModal({
               type="primary"
               onClick={handleBlockIp}
               loading={blocking}
+              disabled={isIpBlocked}
             >
-              Blokir IP {event.srcip}
+              {isIpBlocked
+                ? `IP ${event.srcip} Sudah Terblokir`
+                : `Blokir IP ${event.srcip}`}
             </Button>
           )}
           <Button onClick={onClose}>Tutup</Button>
@@ -177,9 +208,21 @@ export default function EventDetailModal({
             </Text>
           </Descriptions.Item>
           <Descriptions.Item label="IP Penyerang">
-            <Text strong code className="font-mono-num whitespace-nowrap" style={{ whiteSpace: "nowrap" }}>
-              {event.srcip}
-            </Text>
+            <Space size={6}>
+              <Text
+                strong
+                code
+                className="font-mono-num whitespace-nowrap"
+                style={{ whiteSpace: "nowrap" }}
+              >
+                {event.srcip}
+              </Text>
+              {isIpBlocked && (
+                <Tag color="red" className="m-0 whitespace-nowrap">
+                  Terblokir
+                </Tag>
+              )}
+            </Space>
           </Descriptions.Item>
           <Descriptions.Item label="ASN / ISP">
             {detail?.asn ? `AS${detail.asn} · ` : ""}

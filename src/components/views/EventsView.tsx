@@ -39,12 +39,15 @@ interface LogRecordItem {
   ja4_fingerprint: string;
   timestampIso: string;
   reason: string;
+  ipBlocked?: boolean;
+  falsePositive?: boolean;
 }
 
 interface SecurityEventItem extends SafeLineSecurityEvent {
   countryCode: string;
   countryName: string;
   startIso: string;
+  ipBlocked?: boolean;
 }
 
 export default function EventsView() {
@@ -115,6 +118,14 @@ export default function EventsView() {
     loadData();
   }, [loadData]);
 
+  useEffect(() => {
+    const onMutated = () => {
+      loadData();
+    };
+    window.addEventListener("rsmm-waf-mutated", onMutated);
+    return () => window.removeEventListener("rsmm-waf-mutated", onMutated);
+  }, [loadData]);
+
   const handleExport = (format: "csv" | "json") => {
     if (!adminUser) {
       openLogin();
@@ -139,16 +150,23 @@ export default function EventsView() {
     {
       title: "IP Sumber",
       dataIndex: "src_ip",
-      width: 165,
-      render: (ip: string) => (
-        <Text
-          strong
-          code
-          className="font-mono-num whitespace-nowrap"
-          style={{ whiteSpace: "nowrap" }}
-        >
-          {ip}
-        </Text>
+      width: 245,
+      render: (ip: string, r) => (
+        <Space size={6} style={{ whiteSpace: "nowrap" }}>
+          <Text
+            strong
+            code
+            className="font-mono-num whitespace-nowrap"
+            style={{ whiteSpace: "nowrap" }}
+          >
+            {ip}
+          </Text>
+          {r.ipBlocked && (
+            <Tag color="red" className="m-0 whitespace-nowrap">
+              Terblokir
+            </Tag>
+          )}
+        </Space>
       ),
     },
     {
@@ -165,13 +183,25 @@ export default function EventsView() {
     {
       title: "Aksi",
       dataIndex: "action",
-      width: 100,
-      render: (act: number) =>
-        act === 1 ? (
-          <Tag color="red">BLOKIR</Tag>
-        ) : (
-          <Tag color="blue">PANTAU</Tag>
-        ),
+      width: 205,
+      render: (act: number, r) => (
+        <Space size={6} style={{ whiteSpace: "nowrap" }}>
+          {act === 1 ? (
+            <Tag color="red" className="m-0">
+              BLOKIR
+            </Tag>
+          ) : (
+            <Tag color="blue" className="m-0">
+              PANTAU
+            </Tag>
+          )}
+          {r.falsePositive && (
+            <Tag color="gold" className="m-0 whitespace-nowrap">
+              False Positive
+            </Tag>
+          )}
+        </Space>
+      ),
     },
     {
       title: "Kategori / Aturan",
@@ -216,6 +246,8 @@ export default function EventsView() {
               asnOrg: r.asn_org,
               ja4: r.ja4_fingerprint,
               siteId: r.site_uuid,
+              ipBlocked: r.ipBlocked,
+              falsePositive: r.falsePositive,
             })
           }
         >
@@ -236,16 +268,23 @@ export default function EventsView() {
     {
       title: "IP Sumber",
       dataIndex: "ip",
-      width: 165,
-      render: (ip: string) => (
-        <Text
-          strong
-          code
-          className="font-mono-num whitespace-nowrap"
-          style={{ whiteSpace: "nowrap" }}
-        >
-          {ip}
-        </Text>
+      width: 245,
+      render: (ip: string, s) => (
+        <Space size={6} style={{ whiteSpace: "nowrap" }}>
+          <Text
+            strong
+            code
+            className="font-mono-num whitespace-nowrap"
+            style={{ whiteSpace: "nowrap" }}
+          >
+            {ip}
+          </Text>
+          {s.ipBlocked && (
+            <Tag color="red" className="m-0 whitespace-nowrap">
+              Terblokir
+            </Tag>
+          )}
+        </Space>
       ),
     },
     {

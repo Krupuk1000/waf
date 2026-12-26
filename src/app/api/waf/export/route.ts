@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { syncSafeLineRecordsIfNeeded, toUnixSeconds } from "@/lib/aggregator";
 import { getSessionFromRequest } from "@/lib/auth";
-import { appendAuditEntry } from "@/lib/store";
+import { appendAuditEntry, getAppealedEventIds } from "@/lib/store";
+import { getActiveBlockedIpChecker } from "@/lib/wafBlockStatus";
 
 export const dynamic = "force-dynamic";
 
@@ -35,14 +36,24 @@ export async function GET(request: NextRequest) {
   const site = searchParams.get("site") || "all";
 
   const cutoff = Math.floor(Date.now() / 1000) - (WINDOW_SECONDS[window] || 86400);
-  const synced = await syncSafeLineRecordsIfNeeded(false);
+  const [synced, isIpBlocked, appealedIds] = await Promise.all([
+    syncSafeLineRecordsIfNeeded(false),
+    getActiveBlockedIpChecker(),
+    getAppealedEventIds().catch(() => new Set<string>()),
+  ]);
 
-  const rows = synced.records.filter((r) => {
-    const ts = toUnixSeconds(Number(r.created_at || 0));
-    if (ts < cutoff) return false;
-    if (site !== "all" && String(r.site_uuid) !== site) return false;
-    return true;
-  });
+  const rows = synced.records
+    .filter((r) => {
+      const ts = toUnixSeconds(Number(r.created_at || 0));
+      if (ts < cutoff) return false;
+      if (site !== "all" && String(r.site_uuid) !== site) return false;
+      return true;
+    })
+    .map((r) => ({
+      ...r,
+      ip_blocked: isIpBlocked(r.src_ip),
+      false_positive: appealedIds.has(r.event_id),
+    }));
 
   await appendAuditEntry({
     actor: session.user,
@@ -76,6 +87,8 @@ export async function GET(request: NextRequest) {
     "rule_id",
     "risk_level",
     "action",
+    "ip_blocked",
+    "false_positive",
     "ja4_fingerprint",
   ].join(",");
 
@@ -97,6 +110,8 @@ export async function GET(request: NextRequest) {
       csvEscape(r.rule_id || r.module),
       csvEscape(r.risk_level),
       csvEscape(Number(r.action) === 1 ? "BLOCK" : "OBSERVE"),
+      csvEscape(r.ip_blocked ? "true" : "false"),
+      csvEscape(r.false_positive ? "true" : "false"),
       csvEscape(r.ja4_fingerprint),
     ].join(",")
   );

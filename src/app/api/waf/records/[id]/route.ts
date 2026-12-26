@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSafeLineRecordDetail } from "@/lib/safeline";
-import { getCachedRecords } from "@/lib/store";
+import { getAppealedEventIds, getCachedRecords } from "@/lib/store";
 import { formatRuleLabel, toUnixSeconds } from "@/lib/aggregator";
 import { getCountryCode, normalizeCountryName } from "@/lib/countryCodes";
+import { getActiveBlockedIpChecker } from "@/lib/wafBlockStatus";
 
 export const dynamic = "force-dynamic";
 
@@ -15,8 +16,12 @@ export async function GET(
     return NextResponse.json({ error: "Event ID tidak valid" }, { status: 400 });
   }
 
-  const live = await getSafeLineRecordDetail(id);
-  const cached = await getCachedRecords();
+  const [live, cached, isIpBlocked, appealedIds] = await Promise.all([
+    getSafeLineRecordDetail(id),
+    getCachedRecords(),
+    getActiveBlockedIpChecker(),
+    getAppealedEventIds().catch(() => new Set<string>()),
+  ]);
   const fallback = cached.records.find((r) => r.event_id === id) || null;
   const record = live || fallback;
 
@@ -35,5 +40,7 @@ export async function GET(
     countryCode: getCountryCode(record.country),
     countryName: normalizeCountryName(record.country),
     ruleLabel: formatRuleLabel(record.rule_id || record.module),
+    ipBlocked: isIpBlocked(record.src_ip),
+    falsePositive: appealedIds.has(record.event_id),
   });
 }

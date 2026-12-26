@@ -158,6 +158,18 @@ export async function getAuditLog(): Promise<AuditEntry[]> {
   return rows;
 }
 
+export async function getAppealedEventIds(): Promise<Set<string>> {
+  if (!isPostgresConfigured()) return new Set();
+  await ensureWafSchema();
+  const pool = getPgPool();
+  const { rows } = await pool.query<{ target: string }>(
+    `SELECT DISTINCT target
+     FROM waf_audit_logs
+     WHERE action = 'WAF_APPEAL_FALSE_POSITIVE' AND status = 'success'`
+  );
+  return new Set(rows.map((r) => String(r.target || "")).filter(Boolean));
+}
+
 export async function appendAuditEntry(
   entry: Omit<AuditEntry, "id" | "timestamp"> & { ipAddress?: string }
 ): Promise<AuditEntry> {

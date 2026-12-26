@@ -106,6 +106,8 @@ export interface UnifiedFeedEvent {
   ja4?: string;
   siteId?: string;
   fullLog?: string;
+  ipBlocked?: boolean;
+  falsePositive?: boolean;
 }
 
 export interface SafeLineSite {

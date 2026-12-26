@@ -5,6 +5,8 @@ import {
   toUnixSeconds,
 } from "@/lib/aggregator";
 import { getCountryCode, normalizeCountryName } from "@/lib/countryCodes";
+import { getAppealedEventIds } from "@/lib/store";
+import { getActiveBlockedIpChecker } from "@/lib/wafBlockStatus";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +22,11 @@ export async function GET(request: NextRequest) {
   const action = searchParams.get("action") || "all";
   const query = (searchParams.get("q") || "").trim().toLowerCase();
 
-  const synced = await syncSafeLineRecordsIfNeeded(false);
+  const [synced, isIpBlocked, appealedIds] = await Promise.all([
+    syncSafeLineRecordsIfNeeded(false),
+    getActiveBlockedIpChecker(),
+    getAppealedEventIds().catch(() => new Set<string>()),
+  ]);
   const filtered = synced.records.filter((r) => {
     if (site !== "all" && String(r.site_uuid) !== site) return false;
     if (rule !== "all" && (r.rule_id || r.module) !== rule) return false;
@@ -43,6 +49,8 @@ export async function GET(request: NextRequest) {
     countryCode: getCountryCode(r.country),
     countryName: normalizeCountryName(r.country),
     ruleLabel: formatRuleLabel(r.rule_id || r.module),
+    ipBlocked: isIpBlocked(r.src_ip),
+    falsePositive: appealedIds.has(r.event_id),
   }));
 
   return NextResponse.json(

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getSafeLineSecurityEvents } from "@/lib/clients/safeline";
 import { getCountryCode, normalizeCountryName } from "@/lib/geo/countryCodes";
 import { toUnixSeconds } from "@/lib/aggregator";
+import { getActiveBlockedIpChecker } from "@/lib/wafBlockStatus";
 
 export const dynamic = "force-dynamic";
 
@@ -14,13 +15,17 @@ export async function GET(request: NextRequest) {
   );
 
   try {
-    const res = await getSafeLineSecurityEvents(page, pageSize);
+    const [res, isIpBlocked] = await Promise.all([
+      getSafeLineSecurityEvents(page, pageSize),
+      getActiveBlockedIpChecker(),
+    ]);
     const items = res.nodes.map((ev) => ({
       ...ev,
       countryCode: getCountryCode(ev.country),
       countryName: normalizeCountryName(ev.country),
       startIso: new Date(toUnixSeconds(ev.start_at) * 1000).toISOString(),
       endIso: new Date(toUnixSeconds(ev.end_at) * 1000).toISOString(),
+      ipBlocked: isIpBlocked(ev.ip),
     }));
     return NextResponse.json(
       { total: res.total, page, pageSize, items },
