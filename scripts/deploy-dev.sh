@@ -16,6 +16,7 @@ rsync -avz --delete \
   /Users/sirs/Desktop/simrs-dev/waf/ "${REMOTE_HOST}:${REMOTE_DIR}/"
 
 ssh "${REMOTE_HOST}" "
+  set -euo pipefail
   if docker ps -q -f 'name=^cyber-threat-map\$' | grep -q .; then
     docker stop cyber-threat-map || true
   fi
