@@ -602,20 +602,29 @@ export async function getSafeLineBotRecords(): Promise<{
     requestSafeLine<any>("GET", "/api/open/records/waiting?page=1&page_size=25").catch(() => ({ data: [] })),
     requestSafeLine<any>("GET", "/api/open/records/acl?page=1&page_size=25").catch(() => ({ data: [] })),
   ]);
-  const sanitizeAclLog = (row: any) => {
+  const sanitizeRecordRow = (row: any, fallbackReason?: string) => {
     const { site_icon: _omitSiteIcon, ...rest } = row || {};
     return {
       ...rest,
       province: translateSafeLineText(row?.province, ""),
       city: translateSafeLineText(row?.city, ""),
-      reason: translateSafeLineText(row?.reason, row?.reason || "Rate Limit"),
+      reason: fallbackReason
+        ? translateSafeLineText(row?.reason, row?.reason || fallbackReason)
+        : translateSafeLineText(row?.reason, row?.reason || ""),
       site_comment: translateSafeLineText(row?.site_comment, row?.site_comment || ""),
+      site_title: translateSafeLineText(row?.site_title, row?.site_title || ""),
     };
   };
   return {
-    challengeLogs: Array.isArray(ch?.data) ? ch.data : [],
-    waitingLogs: Array.isArray(wt?.data) ? wt.data : [],
-    aclLogs: Array.isArray(acl?.data) ? acl.data.map(sanitizeAclLog) : [],
+    challengeLogs: Array.isArray(ch?.data)
+      ? ch.data.map((r: any) => sanitizeRecordRow(r))
+      : [],
+    waitingLogs: Array.isArray(wt?.data)
+      ? wt.data.map((r: any) => sanitizeRecordRow(r))
+      : [],
+    aclLogs: Array.isArray(acl?.data)
+      ? acl.data.map((r: any) => sanitizeRecordRow(r, "Rate Limit"))
+      : [],
   };
 }
 
