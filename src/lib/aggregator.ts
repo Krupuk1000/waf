@@ -4,6 +4,7 @@ import {
   getSafeLineAdvanceStats,
   getSafeLineRecordDetail,
   getSafeLineRecordsPage,
+  getSafeLineRuleRecordsPage,
   getSafeLineSites,
   getSafeLineSystem,
 } from "./clients/safeline";
@@ -52,6 +53,8 @@ const RULE_LABELS: Record<string, string> = {
   m_asp_code_injection: "Injeksi Kode ASP",
   m_scanner: "Pemindai Kerentanan (Scanner)",
   m_rule: "Aturan Kustom / Policy",
+  blacklist: "Aturan Blokir / Blacklist",
+  whitelist: "Aturan Whitelist",
   acl: "Rate Limit / CC ACL",
 };
 
@@ -81,7 +84,8 @@ const EMPTY_POSTURE: SecurityPostureSummary = {
 
 export function formatRuleLabel(ruleId?: string): string {
   if (!ruleId) return "Aturan Tidak Diketahui";
-  return RULE_LABELS[ruleId] || ruleId;
+  const cleaned = ruleId.replace(/^\/+/, "");
+  return RULE_LABELS[ruleId] || RULE_LABELS[cleaned] || cleaned;
 }
 
 export function toUnixSeconds(ts: number): number {
@@ -151,12 +155,24 @@ export async function syncSafeLineRecordsIfNeeded(force = false): Promise<{
 
   try {
     const pagesToFetch = cached.records.length < 200 ? 5 : 2;
-    const fetched: SafeLineRecord[] = [];
+    const fetchedMap = new Map<string, SafeLineRecord>();
     for (let page = 1; page <= pagesToFetch; page++) {
       const res = await getSafeLineRecordsPage(page, 100);
-      fetched.push(...res.data);
+      for (const rec of res.data) {
+        if (rec.event_id) fetchedMap.set(rec.event_id, rec);
+      }
       if (res.data.length < 100) break;
     }
+    const ruleRes = await getSafeLineRuleRecordsPage(1, 50).catch(() => ({
+      data: [] as SafeLineRecord[],
+      total: 0,
+    }));
+    for (const rec of ruleRes.data) {
+      if (rec.event_id && !fetchedMap.has(rec.event_id)) {
+        fetchedMap.set(rec.event_id, rec);
+      }
+    }
+    const fetched = Array.from(fetchedMap.values());
     lastSyncEpoch = nowSec;
     if (fetched.length > 0) {
       const existingById = new Map(

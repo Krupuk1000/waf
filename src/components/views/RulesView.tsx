@@ -340,10 +340,11 @@ export default function RulesView() {
                   </Form.Item>
                   <Form.Item name="field">
                     <Select
-                      style={{ width: 130 }}
+                      style={{ width: 145 }}
                       options={[
                         { value: "src_ip", label: "IP Sumber" },
-                        { value: "url_path", label: "URL Path" },
+                        { value: "uri_no_query", label: "URL Path" },
+                        { value: "uri", label: "URL + Query" },
                         { value: "host", label: "Host" },
                       ]}
                     />

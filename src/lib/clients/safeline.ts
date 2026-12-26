@@ -185,6 +185,21 @@ export async function getSafeLineRecordsPage(
   };
 }
 
+export async function getSafeLineRuleRecordsPage(
+  page = 1,
+  pageSize = 50
+): Promise<{ data: SafeLineRecord[]; total: number }> {
+  const res = await requestSafeLine<{ data: SafeLineRecord[]; total: number }>(
+    "GET",
+    `/api/open/records/rule?page=${page}&page_size=${pageSize}`
+  );
+  const rows = Array.isArray(res?.data) ? res.data.map(sanitizeRecord) : [];
+  return {
+    data: rows,
+    total: Number(res?.total || 0),
+  };
+}
+
 export async function getSafeLineRecordDetail(
   eventId: string
 ): Promise<SafeLineRecord | null> {
@@ -305,17 +320,24 @@ export async function createSafeLinePolicy(payload: {
   action: number;
   pattern: Array<Array<{ k: string; op: string; v: string[]; sub_k?: string }>>;
   is_enabled?: boolean;
-}): Promise<unknown> {
-  return requestSafeLine("POST", "/api/open/policy", {
-    name: payload.name,
-    action: payload.action,
-    pattern: payload.pattern,
-    auth_source_ids: [],
-    is_enabled: payload.is_enabled ?? true,
-    log: true,
-    monitor: false,
-    insert_position: "first",
-  });
+}): Promise<number | null> {
+  const res = await requestSafeLine<number | { id?: number }>(
+    "POST",
+    "/api/open/policy",
+    {
+      name: payload.name,
+      action: payload.action,
+      pattern: payload.pattern,
+      auth_source_ids: [],
+      is_enabled: payload.is_enabled ?? true,
+      log: payload.action === 1,
+      monitor: false,
+      insert_position: "first",
+    }
+  );
+  if (typeof res === "number") return res;
+  if (res && typeof res === "object" && typeof res.id === "number") return res.id;
+  return null;
 }
 
 export async function switchSafeLinePolicy(

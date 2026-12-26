@@ -146,8 +146,8 @@ export default function EventDetailModal({
       setFeedback({
         type: "success",
         text: revert
-          ? "Status False Positive dibatalkan."
-          : "Record ditandai sebagai False Positive di SafeLine.",
+          ? `Status False Positive dibatalkan${Array.isArray(json?.deletedPolicyIds) && json.deletedPolicyIds.length > 0 ? ` & Policy Allow #${json.deletedPolicyIds.join(", #")} dihapus dari SafeLine WAF.` : "."}`
+          : `Record ditandai False Positive${json?.policyId ? ` & Policy Allow #${json.policyId} (IP + Endpoint) dibuat di SafeLine WAF.` : " di SafeLine WAF."}`,
       });
       window.dispatchEvent(new CustomEvent("rsmm-waf-mutated"));
     } finally {

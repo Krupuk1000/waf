@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import Link from "next/link";
 import {
   Alert,
   App as AntdApp,
@@ -415,6 +416,22 @@ export default function EventsView() {
 
   return (
     <div className="space-y-4">
+      {(data?.summary.observeSites ?? 0) > 0 && (
+        <Alert
+          type="info"
+          showIcon
+          message={`${data?.summary.observeSites} situs aktif SafeLine masih dalam mode Observe (Audit)`}
+          description="Aturan Blokir IP & False Positive Allow langsung tersinkron ke SafeLine, namun penolakan trafik HTTP 403 hanya berjalan penuh saat mode situs diubah ke Protect."
+          action={
+            <Link href="/sites">
+              <Button size="small" type="primary" ghost>
+                Atur Mode Protect →
+              </Button>
+            </Link>
+          }
+        />
+      )}
+
       <Card
         size="small"
         title="Log Serangan, Sesi Insiden & Ekspor Data"

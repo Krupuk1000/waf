@@ -176,6 +176,28 @@ export async function getAppealedEventIds(): Promise<Set<string>> {
   );
 }
 
+export async function getFalsePositivePolicyId(
+  eventId: string
+): Promise<number | null> {
+  if (!isPostgresConfigured()) return null;
+  await ensureWafSchema();
+  const pool = getPgPool();
+  const { rows } = await pool.query<{ action: string; detail: string }>(
+    `SELECT action, detail
+     FROM waf_audit_logs
+     WHERE target = $1
+       AND action IN ('WAF_APPEAL_FALSE_POSITIVE', 'WAF_UNAPPEAL_FALSE_POSITIVE')
+       AND status = 'success'
+     ORDER BY timestamp DESC
+     LIMIT 1`,
+    [eventId]
+  );
+  const top = rows[0];
+  if (!top || top.action !== "WAF_APPEAL_FALSE_POSITIVE") return null;
+  const match = String(top.detail || "").match(/fpPolicyId:(\d+)/);
+  return match ? Number(match[1]) : null;
+}
+
 export async function appendAuditEntry(
   entry: Omit<AuditEntry, "id" | "timestamp"> & { ipAddress?: string }
 ): Promise<AuditEntry> {
