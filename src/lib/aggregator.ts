@@ -137,6 +137,23 @@ function toBreakdown(map: Map<string, number>): ClientBreakdownItem[] {
 
 let lastSyncEpoch = 0;
 
+function sanitizeRecordList(records: SafeLineRecord[]): SafeLineRecord[] {
+  return records.map((r) => {
+    const cleanRuleId = (r.rule_id || "").replace(/^\/+/, "");
+    return {
+      ...r,
+      province: translateSafeLineText(r.province, ""),
+      city: translateSafeLineText(r.city, ""),
+      asn_org: translateSafeLineAsn(r.asn, r.asn_org),
+      reason: translateSafeLineText(r.reason, "Terdeteksi WAF"),
+      policy_name: translateSafeLineText(r.policy_name, r.policy_name),
+      rule_id: cleanRuleId
+        ? translateSafeLineText(cleanRuleId, cleanRuleId)
+        : r.rule_id,
+    };
+  });
+}
+
 export async function syncSafeLineRecordsIfNeeded(force = false): Promise<{
   records: SafeLineRecord[];
   lastSyncAt: string | null;
@@ -147,20 +164,7 @@ export async function syncSafeLineRecordsIfNeeded(force = false): Promise<{
   if (!force && nowSec - lastSyncEpoch < 20 && cached.records.length > 0) {
     return {
       lastSyncAt: cached.lastSyncAt,
-      records: cached.records.map((r) => {
-        const cleanRuleId = (r.rule_id || "").replace(/^\/+/, "");
-        return {
-          ...r,
-          province: translateSafeLineText(r.province, ""),
-          city: translateSafeLineText(r.city, ""),
-          asn_org: translateSafeLineAsn(r.asn, r.asn_org),
-          reason: translateSafeLineText(r.reason, "Terdeteksi WAF"),
-          policy_name: translateSafeLineText(r.policy_name, r.policy_name),
-          rule_id: cleanRuleId
-            ? translateSafeLineText(cleanRuleId, cleanRuleId)
-            : r.rule_id,
-        };
-      }),
+      records: sanitizeRecordList(cached.records),
     };
   }
 
@@ -210,9 +214,16 @@ export async function syncSafeLineRecordsIfNeeded(force = false): Promise<{
           if (d) fetched[i] = { ...fetched[i], ...d };
         }
       }
-      return await mergeAndSaveRecords(fetched);
+      const saved = await mergeAndSaveRecords(fetched);
+      return {
+        lastSyncAt: saved.lastSyncAt,
+        records: sanitizeRecordList(saved.records),
+      };
     }
-    return cached;
+    return {
+      lastSyncAt: cached.lastSyncAt,
+      records: sanitizeRecordList(cached.records),
+    };
   } catch {
     return cached;
   }

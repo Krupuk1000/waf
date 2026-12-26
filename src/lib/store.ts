@@ -86,6 +86,8 @@ export async function mergeAndSaveRecords(
            province = EXCLUDED.province,
            city = EXCLUDED.city,
            asn_org = EXCLUDED.asn_org,
+           rule_id = EXCLUDED.rule_id,
+           policy_name = EXCLUDED.policy_name,
            reason = EXCLUDED.reason,
            action = EXCLUDED.action,
            method = COALESCE(NULLIF(EXCLUDED.method, ''), waf_records.method),
