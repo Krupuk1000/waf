@@ -4,6 +4,8 @@ const EXACT_TERM_MAP: Record<string, string> = {
   "搜索引擎爬虫 IP": "IP Crawler Mesin Pencari",
   "雷池社区恶意 IP 情报": "Intelijen IP Berbahaya SafeLine",
   "长亭社区恶意 IP 情报": "Intelijen IP Berbahaya SafeLine",
+  "雷池社区恶意 JA4 指纹情报": "Intelijen Sidik Jari JA4 Berbahaya SafeLine",
+  "恶意 IP 情报组拦截": "Blokir Grup Intelijen IP Berbahaya",
   // Built-in SafeLine ACL Rules
   "基础访问限制": "Pembatasan Frekuensi Akses Dasar",
   "基础攻击限制": "Pembatasan Frekuensi Serangan Dasar",

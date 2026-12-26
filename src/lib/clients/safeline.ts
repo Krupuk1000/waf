@@ -291,7 +291,7 @@ export async function getSafeLineAdvanceStats(): Promise<{
 export async function getSafeLinePolicies(): Promise<SafeLinePolicy[]> {
   const res = await requestSafeLine<{ data: SafeLinePolicy[] }>(
     "GET",
-    "/api/open/policy?page=1&page_size=100"
+    "/api/open/policy?page=1&page_size=100&action=-1"
   );
   const rows = Array.isArray(res?.data) ? res.data : [];
   return rows.map((p) => ({
@@ -335,7 +335,7 @@ export async function updateSafeLinePolicy(
 }
 
 export async function deleteSafeLinePolicy(id: number): Promise<unknown> {
-  return requestSafeLine("DELETE", "/api/open/policy", { ids: [id] });
+  return requestSafeLine("DELETE", "/api/open/policy", { id });
 }
 
 export async function getSafeLineIPGroups(): Promise<SafeLineIPGroup[]> {
