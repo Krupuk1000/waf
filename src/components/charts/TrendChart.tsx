@@ -26,18 +26,21 @@ export default function TrendChart({ trends, height = 250 }: TrendChartProps) {
         trigger: "axis",
       },
       legend: {
-        top: 0,
-        right: 0,
+        type: "scroll",
+        top: 2,
+        left: "center",
+        itemGap: 18,
         textStyle: {
           fontSize: 12,
           color: isDark ? "#cbd5e1" : "#475569",
         },
       },
       grid: {
-        left: 48,
-        right: 48,
-        top: 34,
-        bottom: 24,
+        left: 16,
+        right: 16,
+        top: 58,
+        bottom: 8,
+        containLabel: true,
       },
       xAxis: {
         type: "category",
@@ -55,7 +58,12 @@ export default function TrendChart({ trends, height = 250 }: TrendChartProps) {
         {
           type: "value",
           name: "Akses",
-          nameTextStyle: { fontSize: 11, color: isDark ? "#94a3b8" : "#64748b" },
+          nameGap: 12,
+          nameTextStyle: {
+            fontSize: 11,
+            align: "left",
+            color: isDark ? "#94a3b8" : "#64748b",
+          },
           axisLabel: {
             fontSize: 11,
             color: isDark ? "#94a3b8" : "#64748b",
@@ -69,7 +77,12 @@ export default function TrendChart({ trends, height = 250 }: TrendChartProps) {
         {
           type: "value",
           name: "Deteksi",
-          nameTextStyle: { fontSize: 11, color: isDark ? "#94a3b8" : "#64748b" },
+          nameGap: 12,
+          nameTextStyle: {
+            fontSize: 11,
+            align: "right",
+            color: isDark ? "#94a3b8" : "#64748b",
+          },
           axisLabel: {
             fontSize: 11,
             color: isDark ? "#94a3b8" : "#64748b",
