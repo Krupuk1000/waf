@@ -490,7 +490,7 @@ export default function ThreatMap({
               <div className="text-[11px] opacity-75 mt-0.5">{activeTooltip.city}</div>
             )}
             <div className="mt-1.5 flex items-center justify-between gap-4 font-mono-num text-[11px]">
-              <span>{activeTooltip.latestIp}</span>
+              <span style={{ whiteSpace: "nowrap" }}>{activeTooltip.latestIp}</span>
               <span className="font-semibold">
                 {activeTooltip.count.toLocaleString("id-ID")} event
               </span>

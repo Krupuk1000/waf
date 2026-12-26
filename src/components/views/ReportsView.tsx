@@ -125,8 +125,12 @@ export default function ReportsView() {
     {
       title: "Target",
       dataIndex: "target",
-      width: 160,
-      render: (t: string) => <Text code>{t}</Text>,
+      width: 175,
+      render: (t: string) => (
+        <Text code className="whitespace-nowrap" style={{ whiteSpace: "nowrap" }}>
+          {t}
+        </Text>
+      ),
     },
     { title: "Keterangan", dataIndex: "detail" },
   ];
@@ -237,7 +241,7 @@ export default function ReportsView() {
           rowKey="id"
           columns={auditCols}
           dataSource={auditEntries}
-          scroll={{ x: 700 }}
+          scroll={{ x: "max-content" }}
           pagination={{ pageSize: 15 }}
         />
       </Card>

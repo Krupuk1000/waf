@@ -186,7 +186,12 @@ export default function UsersView() {
     {
       title: "IP Klien",
       dataIndex: "ip_address",
-      render: (ip: string | null) => <Text code>{ip || "-"}</Text>,
+      width: 165,
+      render: (ip: string | null) => (
+        <Text code className="font-mono-num whitespace-nowrap" style={{ whiteSpace: "nowrap" }}>
+          {ip || "-"}
+        </Text>
+      ),
     },
     { title: "User-Agent", dataIndex: "user_agent", ellipsis: true },
     {
@@ -301,7 +306,7 @@ export default function UsersView() {
           columns={userCols}
           dataSource={users}
           pagination={false}
-          scroll={{ x: 640 }}
+          scroll={{ x: "max-content" }}
         />
       </Card>
 
@@ -312,7 +317,7 @@ export default function UsersView() {
           columns={sessionCols}
           dataSource={sessions}
           pagination={false}
-          scroll={{ x: 640 }}
+          scroll={{ x: "max-content" }}
         />
       </Card>
     </div>

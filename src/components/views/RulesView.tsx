@@ -290,7 +290,8 @@ export default function RulesView() {
                                   `IP ${ip} dihapus dari grup #${g.id}.`
                                 );
                               }}
-                              className="m-0 font-mono-num"
+                              className="m-0 font-mono-num whitespace-nowrap"
+                              style={{ whiteSpace: "nowrap" }}
                             >
                               {ip}
                             </Tag>

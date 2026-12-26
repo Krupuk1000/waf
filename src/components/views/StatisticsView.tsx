@@ -77,8 +77,12 @@ export default function StatisticsView() {
     {
       title: "IP Sumber",
       dataIndex: "srcip",
-      width: 140,
-      render: (ip: string) => <Text code>{ip}</Text>,
+      width: 165,
+      render: (ip: string) => (
+        <Text code className="font-mono-num whitespace-nowrap" style={{ whiteSpace: "nowrap" }}>
+          {ip}
+        </Text>
+      ),
     },
     {
       title: "Status",
@@ -344,7 +348,7 @@ export default function StatisticsView() {
               columns={columns}
               dataSource={data?.events || []}
               loading={loading && !data}
-              scroll={{ x: 680 }}
+              scroll={{ x: "max-content" }}
               pagination={{ pageSize: 10, showSizeChanger: false }}
             />
           </Card>

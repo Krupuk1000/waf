@@ -116,6 +116,7 @@ export default function SecurityPostureView() {
             <Table
               size="small"
               pagination={false}
+              scroll={{ x: "max-content" }}
               rowKey="fingerprint"
               dataSource={data?.ja4s || []}
               columns={[
@@ -128,8 +129,12 @@ export default function SecurityPostureView() {
                 {
                   title: "Contoh IP",
                   dataIndex: "sampleIp",
-                  width: 130,
-                  render: (v: string) => <Text code>{v}</Text>,
+                  width: 165,
+                  render: (v: string) => (
+                    <Text code className="font-mono-num whitespace-nowrap" style={{ whiteSpace: "nowrap" }}>
+                      {v}
+                    </Text>
+                  ),
                 },
                 {
                   title: "Hit",

@@ -169,7 +169,7 @@ export default function EventDetailModal({
             </Text>
           </Descriptions.Item>
           <Descriptions.Item label="IP Penyerang">
-            <Text strong code>
+            <Text strong code className="font-mono-num whitespace-nowrap" style={{ whiteSpace: "nowrap" }}>
               {event.srcip}
             </Text>
           </Descriptions.Item>

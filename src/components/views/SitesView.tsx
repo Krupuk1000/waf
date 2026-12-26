@@ -258,30 +258,34 @@ export default function SitesView() {
                     ))}
                   </div>
 
-                  <Row gutter={12}>
-                    <Col span={6}>
+                  <Row gutter={[12, 12]}>
+                    <Col xs={12} sm={5}>
                       <Statistic
                         title="Permintaan"
                         value={Number(site.req_value || 0)}
                         valueStyle={{ fontSize: 16 }}
                       />
                     </Col>
-                    <Col span={6}>
+                    <Col xs={12} sm={5}>
                       <Statistic
                         title="Ditolak"
                         value={Number(site.denied_value || 0)}
                         valueStyle={{ fontSize: 16, color: "#cf1322" }}
                       />
                     </Col>
-                    <Col span={6}>
+                    <Col xs={24} sm={8}>
                       <div className="text-xs text-gray-500">Upstream</div>
-                      <Text code className="text-xs">
+                      <Text
+                        code
+                        className="text-xs whitespace-nowrap"
+                        style={{ whiteSpace: "nowrap" }}
+                      >
                         {site.upstreams[0] || "-"}
                       </Text>
                     </Col>
-                    <Col span={6}>
+                    <Col xs={24} sm={6}>
                       <div className="text-xs text-gray-500">SSL / ACL</div>
-                      <Text className="text-xs font-mono-num">
+                      <Text className="text-xs font-mono-num whitespace-nowrap">
                         {cert
                           ? cert.valid_before.slice(0, 10)
                           : "HTTP"}{" "}
@@ -297,7 +301,11 @@ export default function SitesView() {
                           key={addr}
                           status={st.state === 0 ? "success" : "error"}
                           text={
-                            <Text code className="text-[11px]">
+                            <Text
+                              code
+                              className="text-[11px] whitespace-nowrap"
+                              style={{ whiteSpace: "nowrap" }}
+                            >
                               {addr} ({st.state === 0 ? "Sehat" : st.error || "Error"})
                             </Text>
                           }

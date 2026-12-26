@@ -129,18 +129,29 @@ export default function EventsView() {
       ),
     },
     {
-      title: "IP & Geo / ASN",
+      title: "IP Sumber",
       dataIndex: "src_ip",
-      width: 230,
-      render: (ip: string, r) => (
-        <div>
-          <Text strong code>
-            {ip}
-          </Text>
-          <div className="text-[11px] opacity-75 truncate max-w-[210px]">
-            [{r.countryCode}] {r.countryName} · {r.asn_org || "-"}
-          </div>
-        </div>
+      width: 165,
+      render: (ip: string) => (
+        <Text
+          strong
+          code
+          className="font-mono-num whitespace-nowrap"
+          style={{ whiteSpace: "nowrap" }}
+        >
+          {ip}
+        </Text>
+      ),
+    },
+    {
+      title: "Geo / ASN",
+      key: "geo_asn",
+      width: 220,
+      ellipsis: true,
+      render: (_, r) => (
+        <Text type="secondary" className="text-xs whitespace-nowrap">
+          [{r.countryCode}] {r.countryName} · {r.asn_org || "-"}
+        </Text>
       ),
     },
     {
@@ -215,18 +226,30 @@ export default function EventsView() {
       render: (id: number) => <Text code>#{id}</Text>,
     },
     {
-      title: "IP & Lokasi",
+      title: "IP Sumber",
       dataIndex: "ip",
-      render: (ip: string, s) => (
-        <div>
-          <Text strong code>
-            {ip}
-          </Text>
-          <div className="text-[11px] opacity-75">
-            [{s.countryCode}] {s.countryName}
-            {s.city ? `, ${s.city}` : ""}
-          </div>
-        </div>
+      width: 165,
+      render: (ip: string) => (
+        <Text
+          strong
+          code
+          className="font-mono-num whitespace-nowrap"
+          style={{ whiteSpace: "nowrap" }}
+        >
+          {ip}
+        </Text>
+      ),
+    },
+    {
+      title: "Lokasi",
+      key: "lokasi",
+      width: 190,
+      ellipsis: true,
+      render: (_, s) => (
+        <Text type="secondary" className="text-xs whitespace-nowrap">
+          [{s.countryCode}] {s.countryName}
+          {s.city ? `, ${s.city}` : ""}
+        </Text>
       ),
     },
     {
@@ -346,7 +369,7 @@ export default function EventsView() {
             loading={loading}
             columns={recordCols}
             dataSource={items}
-            scroll={{ x: 780 }}
+            scroll={{ x: "max-content" }}
             pagination={{
               current: page,
               pageSize: 25,
@@ -362,7 +385,7 @@ export default function EventsView() {
             loading={loading}
             columns={sessionCols}
             dataSource={sessions}
-            scroll={{ x: 700 }}
+            scroll={{ x: "max-content" }}
             pagination={{
               current: page,
               pageSize: 25,

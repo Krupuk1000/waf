@@ -83,13 +83,23 @@ export function ThemeProvider({ children }: { children: React.ReactNode }) {
           },
           components: {
             Layout: {
-              siderBg: isDark ? "#14171c" : "#0f172a",
+              siderBg: isDark ? "#14171c" : "#ffffff",
+              triggerBg: isDark ? "#181b20" : "#f8fafc",
+              triggerColor: isDark ? "#e2e8f0" : "#0f172a",
               headerBg: isDark ? "#181b20" : "#ffffff",
             },
             Menu: {
-              darkItemBg: "#0f172a",
-              darkSubMenuItemBg: "#0b1120",
+              darkItemBg: "#14171c",
+              darkSubMenuItemBg: "#0f1116",
               darkItemSelectedBg: "#1677ff",
+              darkItemColor: "#cbd5e1",
+              darkItemHoverColor: "#ffffff",
+              darkItemSelectedColor: "#ffffff",
+              itemBg: "#ffffff",
+              subMenuItemBg: "#f8fafc",
+              itemSelectedBg: "#e6f4ff",
+              itemSelectedColor: "#1677ff",
+              itemColor: "#334155",
             },
             Card: {
               paddingLG: 18,

@@ -88,9 +88,32 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
   } = useWaf();
 
   const [collapsed, setCollapsed] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [pwdOpen, setPwdOpen] = useState(false);
   const [clockText, setClockText] = useState("--:--:--");
+  const [openKeys, setOpenKeys] = useState<string[]>(() =>
+    pathname.startsWith("/http-flood") ? ["http-flood-group"] : []
+  );
+
+  useEffect(() => {
+    setOpenKeys(
+      pathname.startsWith("/http-flood") ? ["http-flood-group"] : []
+    );
+  }, [pathname]);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 991px)");
+    const update = () => {
+      setIsMobile(mq.matches);
+      if (!mq.matches) {
+        setMobileOpen(false);
+      }
+    };
+    update();
+    mq.addEventListener("change", update);
+    return () => mq.removeEventListener("change", update);
+  }, []);
 
   useEffect(() => {
     const tick = () => setClockText(formatWibClock(new Date().toISOString()));
@@ -180,22 +203,35 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
     },
   ];
 
+  const isDark = mode === "dark";
+  const showFullSidebar = isMobile || !collapsed;
+
   const sidebarContent = (
     <div className="flex h-full flex-col justify-between">
       <div>
         <div
-          className="flex items-center gap-2.5 px-4 py-4 border-b border-white/10 cursor-pointer"
+          className={`flex items-center gap-2.5 px-4 py-4 border-b cursor-pointer ${
+            isDark ? "border-white/10" : "border-slate-200"
+          }`}
           onClick={() => router.push("/statistics")}
         >
           <SafetyCertificateOutlined
             style={{ fontSize: 22, color: "#1677ff" }}
           />
-          {!collapsed && (
+          {showFullSidebar && (
             <div className="min-w-0">
-              <div className="text-sm font-semibold text-white truncate">
+              <div
+                className={`text-sm font-semibold truncate ${
+                  isDark ? "text-slate-100" : "text-slate-900"
+                }`}
+              >
                 RSMM WAF Console
               </div>
-              <div className="text-[11px] text-slate-400 truncate">
+              <div
+                className={`text-[11px] truncate ${
+                  isDark ? "text-slate-400" : "text-slate-500"
+                }`}
+              >
                 SafeLine + Wazuh SIEM
               </div>
             </div>
@@ -203,18 +239,25 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
         </div>
 
         <Menu
-          theme="dark"
+          theme={isDark ? "dark" : "light"}
           mode="inline"
           selectedKeys={[selectedKey]}
-          defaultOpenKeys={["http-flood-group"]}
+          openKeys={!isMobile && collapsed ? undefined : openKeys}
+          onOpenChange={(keys) => setOpenKeys(keys)}
           items={menuItems}
           onClick={() => setMobileOpen(false)}
           style={{ borderRight: 0, marginTop: 8 }}
         />
       </div>
 
-      {!collapsed && (
-        <div className="m-3 rounded-md border border-white/10 bg-white/5 p-3 text-[11px] text-slate-300 space-y-1.5">
+      {showFullSidebar && (
+        <div
+          className={`m-3 rounded-md border p-3 text-[11px] space-y-1.5 ${
+            isDark
+              ? "border-white/10 bg-white/5 text-slate-300"
+              : "border-slate-200 bg-slate-50 text-slate-600"
+          }`}
+        >
           <div className="flex items-center justify-between">
             <span>SafeLine WAF</span>
             <Tag
@@ -237,13 +280,21 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
           </div>
           <div className="flex items-center justify-between">
             <span>Database</span>
-            <span className="font-mono-num text-slate-200">
+            <span
+              className={`font-mono-num ${
+                isDark ? "text-slate-200" : "text-slate-800"
+              }`}
+            >
               waf_command_center
             </span>
           </div>
           <div className="flex items-center justify-between">
             <span>Histori Tersimpan</span>
-            <span className="font-mono-num font-semibold text-white">
+            <span
+              className={`font-mono-num font-semibold ${
+                isDark ? "text-white" : "text-slate-900"
+              }`}
+            >
               {(data?.summary.syncedRecordsCount ?? 0).toLocaleString("id-ID")}
             </span>
           </div>
@@ -254,30 +305,39 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
 
   return (
     <Layout style={{ minHeight: "100vh" }}>
-      <Sider
-        breakpoint="lg"
-        collapsedWidth={72}
-        collapsible
-        collapsed={collapsed}
-        onCollapse={setCollapsed}
-        width={240}
-        className="hidden lg:block"
-      >
-        {sidebarContent}
-      </Sider>
+      {!isMobile && (
+        <Sider
+          theme={isDark ? "dark" : "light"}
+          collapsible
+          collapsed={collapsed}
+          onCollapse={setCollapsed}
+          width={240}
+          collapsedWidth={72}
+          style={{
+            borderRight: isDark ? "1px solid #2a2f38" : "1px solid #e5e7eb",
+          }}
+        >
+          {sidebarContent}
+        </Sider>
+      )}
 
-      <Drawer
-        placement="left"
-        open={mobileOpen}
-        onClose={() => setMobileOpen(false)}
-        width={256}
-        styles={{
-          body: { padding: 0, backgroundColor: "#0f172a" },
-          header: { display: "none" },
-        }}
-      >
-        {sidebarContent}
-      </Drawer>
+      {isMobile && (
+        <Drawer
+          placement="left"
+          open={mobileOpen}
+          onClose={() => setMobileOpen(false)}
+          width={256}
+          styles={{
+            body: {
+              padding: 0,
+              backgroundColor: isDark ? "#14171c" : "#ffffff",
+            },
+            header: { display: "none" },
+          }}
+        >
+          {sidebarContent}
+        </Drawer>
+      )}
 
       <Layout>
         <Header
@@ -285,18 +345,18 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
             height: "auto",
             lineHeight: "normal",
             padding: "12px 20px",
-            borderBottom:
-              mode === "dark" ? "1px solid #2a2f38" : "1px solid #e5e7eb",
+            borderBottom: isDark ? "1px solid #2a2f38" : "1px solid #e5e7eb",
           }}
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <Space size="middle" wrap>
-              <Button
-                className="lg:hidden"
-                icon={<MenuOutlined />}
-                onClick={() => setMobileOpen(true)}
-                aria-label="Buka menu navigasi"
-              />
+              {isMobile && (
+                <Button
+                  icon={<MenuOutlined />}
+                  onClick={() => setMobileOpen(true)}
+                  aria-label="Buka menu navigasi"
+                />
+              )}
               <Space size="small">
                 <Badge
                   status={paused ? "warning" : "processing"}
