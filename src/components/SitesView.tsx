@@ -97,7 +97,7 @@ export default function SitesView({
       <div className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4 flex flex-wrap items-center justify-between gap-3">
         <div>
           <h2 className="text-sm font-bold text-[#f1f5f9]">
-            Protected Sites &amp; Mode Proteksi SafeLine (`10.10.10.52`)
+            Protected Sites &amp; Mode Proteksi SafeLine (10.10.10.52)
           </h2>
           <p className="text-xs text-[#94a3b8] mt-0.5">
             {sites.length} dari 10 slot site terpakai · Klik mode untuk beralih antara{" "}
@@ -141,8 +141,8 @@ export default function SitesView({
                 key={site.id}
                 className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4 space-y-3"
               >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-0">
+                <div className="flex flex-wrap items-start justify-between gap-3">
+                  <div className="min-w-[220px] flex-1">
                     <div className="flex items-center gap-2">
                       <span className="font-mono text-xs font-bold text-[#38bdf8]">
                         Site #{site.id}
@@ -158,7 +158,7 @@ export default function SitesView({
                     </h3>
                   </div>
 
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex items-center gap-1.5 shrink-0">
                     <button
                       type="button"
                       disabled={busySiteId === site.id || site.mode === 0}
