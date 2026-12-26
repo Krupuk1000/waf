@@ -1,8 +1,28 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import {
+  App as AntdApp,
+  Button,
+  Card,
+  Col,
+  Form,
+  Input,
+  InputNumber,
+  Popconfirm,
+  Row,
+  Select,
+  Space,
+  Switch,
+  Table,
+  Tag,
+  Typography,
+} from "antd";
+import type { ColumnsType } from "antd/es/table";
 import { useWaf } from "@/context/WafContext";
 import type { SafeLineACLRule } from "@/lib/types";
+
+const { Text } = Typography;
 
 interface HttpFloodSite {
   id: number;
@@ -14,22 +34,15 @@ interface HttpFloodSite {
 }
 
 export default function RateLimitView() {
+  const { message } = AntdApp.useApp();
   const { userRole, openLogin } = useWaf();
   const [sites, setSites] = useState<HttpFloodSite[]>([]);
   const [aclLogs, setAclLogs] = useState<any[]>([]);
   const [selectedSiteId, setSelectedSiteId] = useState<number>(11);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
-  const [feedback, setFeedback] = useState<string | null>(null);
-
-  const [ruleName, setRuleName] = useState("");
-  const [ruleType, setRuleType] = useState("req");
-  const [period, setPeriod] = useState("10");
-  const [count, setCount] = useState("100");
-  const [blockMin, setBlockMin] = useState("30");
-  const [action, setAction] = useState("block");
-
   const [editingRule, setEditingRule] = useState<SafeLineACLRule | null>(null);
+  const [form] = Form.useForm();
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -44,13 +57,13 @@ export default function RateLimitView() {
         setSelectedSiteId(list[0].id);
       }
     } catch (err) {
-      setFeedback(
-        err instanceof Error ? err.message : "Gagal memuat data Rate Limiting"
+      message.error(
+        err instanceof Error ? err.message : "Gagal memuat Rate Limiting"
       );
     } finally {
       setLoading(false);
     }
-  }, [selectedSiteId]);
+  }, [message, selectedSiteId]);
 
   useEffect(() => {
     loadData();
@@ -58,7 +71,7 @@ export default function RateLimitView() {
 
   const mutate = async (payload: Record<string, unknown>, okMessage: string) => {
     if (userRole === "viewer") {
-      setFeedback("Role Viewer hanya memiliki akses baca. Gunakan akun Operator/Admin.");
+      message.warning("Role Viewer hanya memiliki akses baca.");
       return;
     }
     if (!userRole) {
@@ -66,7 +79,6 @@ export default function RateLimitView() {
       return;
     }
     setBusy(true);
-    setFeedback(null);
     try {
       const res = await fetch("/api/waf/sites/config", {
         method: "POST",
@@ -75,10 +87,10 @@ export default function RateLimitView() {
       });
       const json = await res.json();
       if (!res.ok) {
-        setFeedback(`Gagal: ${json?.error || res.status}`);
+        message.error(json?.error || `HTTP ${res.status}`);
         return;
       }
-      setFeedback(okMessage);
+      message.success(okMessage);
       await loadData();
     } finally {
       setBusy(false);
@@ -88,395 +100,321 @@ export default function RateLimitView() {
   const activeSite =
     sites.find((s) => s.id === selectedSiteId) || sites[0] || null;
 
+  const columns: ColumnsType<SafeLineACLRule> = [
+    {
+      title: "Nama Aturan",
+      dataIndex: "name",
+      render: (name: string) => <Text strong>{name}</Text>,
+    },
+    {
+      title: "Tipe",
+      dataIndex: "type",
+      width: 100,
+      render: (t: string) => <Tag>{t}</Tag>,
+    },
+    {
+      title: "Batas & Periode",
+      key: "limit",
+      render: (_, r) => (
+        <Text code>
+          {r.count} req / {r.period} dtk
+        </Text>
+      ),
+    },
+    {
+      title: "Aksi & Durasi",
+      key: "action",
+      render: (_, r) => (
+        <Space size="small">
+          <Tag color={r.action === "block" ? "red" : "orange"}>{r.action}</Tag>
+          <Text type="secondary" className="text-xs">
+            {r.block_min} mnt
+          </Text>
+        </Space>
+      ),
+    },
+    {
+      title: "Status",
+      dataIndex: "enabled",
+      width: 90,
+      render: (en: boolean, r) => (
+        <Switch
+          checked={en}
+          disabled={busy}
+          onChange={(checked) =>
+            mutate(
+              {
+                op: "acl-toggle",
+                siteId: activeSite?.id,
+                aclId: r.id,
+                enabled: checked,
+              },
+              `Rate Limit "${r.name}" ${checked ? "diaktifkan" : "dinonaktifkan"}.`
+            )
+          }
+        />
+      ),
+    },
+    {
+      title: "Aksi",
+      key: "ops",
+      width: 140,
+      render: (_, r) => (
+        <Space size="small">
+          <Button
+            size="small"
+            onClick={() => {
+              setEditingRule(r);
+              form.setFieldsValue({
+                name: r.name,
+                type: r.type,
+                period: r.period,
+                count: r.count,
+                block_min: r.block_min,
+                action: r.action,
+              });
+            }}
+          >
+            Edit
+          </Button>
+          {!r.built_in && (
+            <Popconfirm
+              title={`Hapus aturan "${r.name}"?`}
+              onConfirm={() =>
+                mutate(
+                  {
+                    op: "acl-delete",
+                    siteId: activeSite?.id,
+                    aclId: r.id,
+                  },
+                  `Aturan "${r.name}" dihapus.`
+                )
+              }
+            >
+              <Button size="small" danger>
+                Hapus
+              </Button>
+            </Popconfirm>
+          )}
+        </Space>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-4">
-      <div className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-bold text-[#f1f5f9]">
-            HTTP Flood — Rate Limiting (Pembatasan Frekuensi Akses)
-          </h2>
-          <p className="text-xs text-[#94a3b8] mt-0.5">
-            Konfigurasi batas permintaan per detik/menit (CC / Brute Force /
-            Error Flood) untuk setiap situs SafeLine.
-          </p>
-        </div>
-        <div className="flex flex-wrap items-center gap-2">
-          <select
-            value={selectedSiteId}
-            onChange={(e) => {
-              setSelectedSiteId(Number(e.target.value));
-              setEditingRule(null);
-            }}
-            aria-label="Pilih situs Rate Limiting"
-            className="min-h-[38px] rounded border border-[#243b67] bg-[#060b16] px-3 text-xs text-[#f1f5f9]"
-          >
-            {sites.map((s) => (
-              <option key={s.id} value={s.id}>
-                Situs #{s.id} · {s.domains[0] || s.name}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            onClick={loadData}
-            className="min-h-[38px] rounded-md border border-[#243b67] bg-[#0f1d36] px-3 text-xs font-semibold text-[#38bdf8]"
-          >
-            Muat Ulang
-          </button>
-        </div>
-      </div>
-
-      {feedback && (
-        <div
-          role="status"
-          className="rounded-lg border border-[#1e4976] bg-[#0d2238] px-4 py-2.5 text-xs text-[#38bdf8]"
-        >
-          {feedback}
-        </div>
-      )}
-
-      {/* Ringkasan seluruh situs */}
-      <section className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-[#cbd5e1] mb-3">
-          Ringkasan Rate Limiting per Situs
-        </h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-2.5 text-xs">
+      <Card
+        size="small"
+        title="HTTP Flood — Rate Limiting (Pembatasan Frekuensi Akses)"
+        extra={
+          <Space>
+            <Select
+              value={selectedSiteId}
+              style={{ minWidth: 220 }}
+              onChange={(val) => {
+                setSelectedSiteId(val);
+                setEditingRule(null);
+                form.resetFields();
+              }}
+              options={sites.map((s) => ({
+                value: s.id,
+                label: `Situs #${s.id} · ${s.domains[0] || s.name}`,
+              }))}
+            />
+            <Button onClick={loadData} loading={loading}>
+              Muat Ulang
+            </Button>
+          </Space>
+        }
+      >
+        <Row gutter={[12, 12]}>
           {sites.map((s) => {
             const activeCount = s.acls.filter((a) => a.enabled).length;
             const selected = s.id === activeSite?.id;
             return (
-              <button
-                key={s.id}
-                type="button"
-                onClick={() => {
-                  setSelectedSiteId(s.id);
-                  setEditingRule(null);
-                }}
-                className={`text-left rounded border p-3 transition-colors ${
-                  selected
-                    ? "border-[#38bdf8] bg-[#0d2238]"
-                    : "border-[#1a2b4c] bg-[#081020] hover:border-[#2a4575]"
-                }`}
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-mono font-bold text-[#38bdf8]">
-                    Situs #{s.id}
-                  </span>
-                  <span
-                    className={`font-mono text-[11px] font-semibold ${
-                      activeCount > 0 ? "text-[#34d399]" : "text-[#94a3b8]"
-                    }`}
-                  >
-                    {activeCount}/{s.acls.length} aktif
-                  </span>
-                </div>
-                <p className="mt-1 truncate font-semibold text-[#f1f5f9]">
-                  {s.domains[0] || s.name}
-                </p>
-              </button>
+              <Col xs={24} sm={12} xl={6} key={s.id}>
+                <Card
+                  size="small"
+                  hoverable
+                  onClick={() => {
+                    setSelectedSiteId(s.id);
+                    setEditingRule(null);
+                    form.resetFields();
+                  }}
+                  style={
+                    selected ? { borderColor: "#1677ff", borderWidth: 2 } : undefined
+                  }
+                >
+                  <div className="flex items-center justify-between">
+                    <Text code>Situs #{s.id}</Text>
+                    <Tag color={activeCount > 0 ? "green" : "default"}>
+                      {activeCount}/{s.acls.length} aktif
+                    </Tag>
+                  </div>
+                  <div className="mt-1 font-medium truncate">
+                    {s.domains[0] || s.name}
+                  </div>
+                </Card>
+              </Col>
             );
           })}
-        </div>
-      </section>
+        </Row>
+      </Card>
 
-      {/* Create or Edit Form */}
-      <section className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4 space-y-3">
-        <div className="flex items-center justify-between">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-[#cbd5e1]">
-            {editingRule
-              ? `Edit Aturan Rate Limiting (#${editingRule.id})`
-              : `Tambah Aturan Rate Limiting — Situs #${activeSite?.id ?? selectedSiteId}`}
-          </h3>
-          {editingRule && (
-            <button
-              type="button"
-              onClick={() => setEditingRule(null)}
-              className="text-xs text-[#94a3b8] hover:text-[#f1f5f9]"
+      <Card
+        size="small"
+        title={
+          editingRule
+            ? `Edit Aturan Rate Limiting (#${editingRule.id})`
+            : `Tambah Aturan Rate Limiting — Situs #${activeSite?.id ?? selectedSiteId}`
+        }
+        extra={
+          editingRule ? (
+            <Button
+              size="small"
+              onClick={() => {
+                setEditingRule(null);
+                form.resetFields();
+              }}
             >
               Batal Edit
-            </button>
-          )}
-        </div>
-
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
+            </Button>
+          ) : null
+        }
+      >
+        <Form
+          form={form}
+          layout="vertical"
+          initialValues={{
+            type: "req",
+            period: 10,
+            count: 100,
+            block_min: 30,
+            action: "block",
+          }}
+          onFinish={async (vals) => {
             if (editingRule) {
               await mutate(
                 {
                   op: "acl-update",
                   siteId: activeSite?.id ?? selectedSiteId,
                   aclId: editingRule.id,
-                  name: editingRule.name,
-                  period: editingRule.period,
-                  count: editingRule.count,
-                  block_min: editingRule.block_min,
-                  action: editingRule.action,
+                  name: vals.name,
+                  period: vals.period,
+                  count: vals.count,
+                  block_min: vals.block_min,
+                  action: vals.action,
                   enabled: editingRule.enabled,
                 },
-                `Aturan "${editingRule.name}" berhasil diperbarui.`
+                `Aturan "${vals.name}" diperbarui.`
               );
               setEditingRule(null);
+              form.resetFields();
             } else {
-              if (!ruleName.trim()) return;
               await mutate(
                 {
                   op: "acl-create",
                   siteId: activeSite?.id ?? selectedSiteId,
-                  name: ruleName.trim(),
-                  type: ruleType,
-                  period: Number(period),
-                  count: Number(count),
-                  block_min: Number(blockMin),
-                  action,
+                  name: vals.name,
+                  type: vals.type,
+                  period: vals.period,
+                  count: vals.count,
+                  block_min: vals.block_min,
+                  action: vals.action,
                 },
-                `Aturan Rate Limit "${ruleName.trim()}" ditambahkan ke Situs #${activeSite?.id ?? selectedSiteId}.`
+                `Aturan "${vals.name}" ditambahkan.`
               );
-              setRuleName("");
+              form.resetFields(["name"]);
             }
           }}
-          className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-2.5 text-xs"
         >
-          <div className="lg:col-span-2">
-            <label className="block text-[11px] text-[#94a3b8] mb-1">
-              Nama Aturan
-            </label>
-            <input
-              type="text"
-              required
-              value={editingRule ? editingRule.name : ruleName}
-              onChange={(e) =>
-                editingRule
-                  ? setEditingRule({ ...editingRule, name: e.target.value })
-                  : setRuleName(e.target.value)
-              }
-              placeholder="Contoh: Batas Flood API"
-              className="w-full min-h-[38px] rounded border border-[#243b67] bg-[#060b16] px-2.5 text-[#f1f5f9]"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[11px] text-[#94a3b8] mb-1">
-              Tipe Pemicu
-            </label>
-            <select
-              value={editingRule ? editingRule.type : ruleType}
-              disabled={Boolean(editingRule)}
-              onChange={(e) => setRuleType(e.target.value)}
-              className="w-full min-h-[38px] rounded border border-[#243b67] bg-[#060b16] px-2 text-[#f1f5f9]"
-            >
-              <option value="req">Frekuensi Akses</option>
-              <option value="attack">Frekuensi Serangan</option>
-              <option value="status">Frekuensi Error</option>
-            </select>
-          </div>
-
-          <div>
-            <label className="block text-[11px] text-[#94a3b8] mb-1">
-              Periode (Detik)
-            </label>
-            <input
-              type="number"
-              min={1}
-              required
-              value={editingRule ? editingRule.period : period}
-              onChange={(e) =>
-                editingRule
-                  ? setEditingRule({
-                      ...editingRule,
-                      period: Number(e.target.value),
-                    })
-                  : setPeriod(e.target.value)
-              }
-              className="w-full min-h-[38px] rounded border border-[#243b67] bg-[#060b16] px-2.5 font-mono text-[#f1f5f9]"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[11px] text-[#94a3b8] mb-1">
-              Maks Permintaan
-            </label>
-            <input
-              type="number"
-              min={1}
-              required
-              value={editingRule ? editingRule.count : count}
-              onChange={(e) =>
-                editingRule
-                  ? setEditingRule({
-                      ...editingRule,
-                      count: Number(e.target.value),
-                    })
-                  : setCount(e.target.value)
-              }
-              className="w-full min-h-[38px] rounded border border-[#243b67] bg-[#060b16] px-2.5 font-mono text-[#f1f5f9]"
-            />
-          </div>
-
-          <div>
-            <label className="block text-[11px] text-[#94a3b8] mb-1">
-              Aksi &amp; Durasi (Mnt)
-            </label>
-            <div className="flex gap-1.5">
-              <select
-                value={editingRule ? editingRule.action : action}
-                onChange={(e) =>
-                  editingRule
-                    ? setEditingRule({ ...editingRule, action: e.target.value })
-                    : setAction(e.target.value)
-                }
-                className="flex-1 min-h-[38px] rounded border border-[#243b67] bg-[#060b16] px-1.5 text-[#f1f5f9]"
+          <Row gutter={12}>
+            <Col xs={24} sm={12} lg={6}>
+              <Form.Item
+                label="Nama Aturan"
+                name="name"
+                rules={[{ required: true, message: "Wajib diisi" }]}
               >
-                <option value="block">Blokir</option>
-                <option value="challenge_v1">Challenge</option>
-              </select>
-              <input
-                type="number"
-                min={1}
-                required
-                value={editingRule ? editingRule.block_min : blockMin}
-                onChange={(e) =>
-                  editingRule
-                    ? setEditingRule({
-                        ...editingRule,
-                        block_min: Number(e.target.value),
-                      })
-                    : setBlockMin(e.target.value)
-                }
-                title="Durasi blokir/challenge (menit)"
-                className="w-16 min-h-[38px] rounded border border-[#243b67] bg-[#060b16] px-2 font-mono text-[#f1f5f9]"
-              />
-            </div>
-          </div>
+                <Input placeholder="Contoh: Batas Flood API" />
+              </Form.Item>
+            </Col>
+            <Col xs={12} sm={6} lg={4}>
+              <Form.Item label="Tipe Pemicu" name="type">
+                <Select
+                  disabled={Boolean(editingRule)}
+                  options={[
+                    { value: "req", label: "Frekuensi Akses" },
+                    { value: "attack", label: "Frekuensi Serangan" },
+                    { value: "status", label: "Frekuensi Error" },
+                  ]}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={12} sm={6} lg={3}>
+              <Form.Item label="Periode (Dtk)" name="period">
+                <InputNumber min={1} style={{ width: "100%" }} />
+              </Form.Item>
+            </Col>
+            <Col xs={12} sm={6} lg={3}>
+              <Form.Item label="Maks Request" name="count">
+                <InputNumber min={1} style={{ width: "100%" }} />
+              </Form.Item>
+            </Col>
+            <Col xs={12} sm={6} lg={3}>
+              <Form.Item label="Aksi" name="action">
+                <Select
+                  options={[
+                    { value: "block", label: "Blokir" },
+                    { value: "challenge_v1", label: "Challenge" },
+                  ]}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={12} sm={6} lg={2}>
+              <Form.Item label="Durasi (Mnt)" name="block_min">
+                <InputNumber min={1} style={{ width: "100%" }} />
+              </Form.Item>
+            </Col>
+            <Col xs={12} sm={6} lg={3} className="flex items-end">
+              <Form.Item style={{ width: "100%" }}>
+                <Button type="primary" htmlType="submit" block loading={busy}>
+                  {editingRule ? "Simpan" : "Tambah"}
+                </Button>
+              </Form.Item>
+            </Col>
+          </Row>
+        </Form>
+      </Card>
 
-          <div className="flex items-end">
-            <button
-              type="submit"
-              disabled={busy}
-              className="w-full min-h-[38px] rounded bg-[#38bdf8] px-3 font-semibold text-[#060b16] hover:bg-[#7dd3fc] disabled:opacity-60"
-            >
-              {editingRule ? "Simpan Perubahan" : "Tambah Aturan"}
-            </button>
-          </div>
-        </form>
-      </section>
+      <Card
+        size="small"
+        title={`Daftar Aturan Rate Limiting — Situs #${activeSite?.id ?? selectedSiteId}`}
+      >
+        <Table
+          size="small"
+          rowKey="id"
+          loading={loading}
+          columns={columns}
+          dataSource={activeSite?.acls || []}
+          pagination={false}
+          scroll={{ x: 640 }}
+        />
+      </Card>
 
-      {/* Active Rules for Selected Site */}
-      <section className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4 space-y-3">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-[#cbd5e1]">
-          Daftar Aturan Rate Limiting — Situs #{activeSite?.id ?? selectedSiteId}
-        </h3>
-        {loading ? (
-          <p className="text-xs text-[#94a3b8]">Memuat aturan Rate Limiting...</p>
-        ) : !activeSite || activeSite.acls.length === 0 ? (
-          <p className="text-xs text-[#94a3b8]">
-            Belum ada aturan Rate Limiting pada situs ini.
-          </p>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
-            {activeSite.acls.map((rule) => (
-              <div
-                key={rule.id}
-                className="rounded border border-[#1a2b4c] bg-[#081020] p-3.5 text-xs space-y-2.5"
-              >
-                <div className="flex items-center justify-between gap-2">
-                  <span className="font-semibold text-[#f1f5f9] truncate">
-                    {rule.name}
-                  </span>
-                  <span className="rounded bg-[#13203b] px-2 py-0.5 font-mono text-[10px] uppercase text-[#fbbf24]">
-                    {rule.action}
-                  </span>
-                </div>
-                <p className="font-mono text-[11px] text-[#cbd5e1]">
-                  Tipe: {rule.type} · Batas {rule.count} req / {rule.period} dtk ·
-                  Durasi {rule.block_min} mnt
-                </p>
-                <div className="flex flex-wrap items-center gap-2">
-                  <button
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      mutate(
-                        {
-                          op: "acl-toggle",
-                          siteId: activeSite.id,
-                          aclId: rule.id,
-                          enabled: !rule.enabled,
-                        },
-                        `Rate Limit "${rule.name}" ${!rule.enabled ? "diaktifkan" : "dinonaktifkan"}.`
-                      )
-                    }
-                    className={`rounded border px-2.5 py-1 text-[11px] font-semibold ${
-                      rule.enabled
-                        ? "border-[#065f46] bg-[#064e3b]/50 text-[#34d399]"
-                        : "border-[#243b67] bg-[#0f1d36] text-[#94a3b8]"
-                    }`}
-                  >
-                    {rule.enabled ? "Aktif" : "Nonaktif"}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setEditingRule(rule)}
-                    className="rounded border border-[#243b67] bg-[#0f1d36] px-2.5 py-1 text-[11px] font-semibold text-[#38bdf8]"
-                  >
-                    Edit
-                  </button>
-                  {!rule.built_in && (
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        mutate(
-                          {
-                            op: "acl-delete",
-                            siteId: activeSite.id,
-                            aclId: rule.id,
-                          },
-                          `Aturan "${rule.name}" dihapus.`
-                        )
-                      }
-                      className="rounded border border-[#7f1d1d] bg-[#2c1117] px-2.5 py-1 text-[11px] font-semibold text-[#f87171]"
-                    >
-                      Hapus
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))}
-          </div>
-        )}
-      </section>
-
-      {/* ACL Trigger Logs */}
-      <section className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4 space-y-2">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-[#cbd5e1]">
-          Riwayat Pemicuan Rate Limiting ({aclLogs.length})
-        </h3>
-        {aclLogs.length === 0 ? (
-          <p className="text-xs text-[#94a3b8]">
-            Belum ada IP yang terkena batas Rate Limiting pada periode saat ini.
-          </p>
-        ) : (
-          <div className="overflow-x-auto rounded border border-[#1a2b4c]">
-            <table className="w-full min-w-[600px] border-collapse text-left text-xs">
-              <thead className="bg-[#081020] text-[11px] uppercase text-[#94a3b8] border-b border-[#1a2b4c]">
-                <tr>
-                  <th className="px-3 py-2">Detail Log Rate Limit</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#13203b]">
-                {aclLogs.map((log, i) => (
-                  <tr key={i}>
-                    <td className="px-3 py-2 font-mono text-[11px] text-[#cbd5e1]">
-                      {JSON.stringify(log)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      <Card size="small" title={`Riwayat Pemicuan Rate Limiting (${aclLogs.length})`}>
+        <Table
+          size="small"
+          rowKey={(_, idx) => String(idx)}
+          dataSource={aclLogs}
+          pagination={{ pageSize: 10 }}
+          columns={[
+            {
+              title: "Detail Log Rate Limit",
+              render: (_, r) => <Text code>{JSON.stringify(r)}</Text>,
+            },
+          ]}
+        />
+      </Card>
     </div>
   );
 }

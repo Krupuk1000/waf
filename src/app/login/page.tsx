@@ -2,29 +2,38 @@
 
 import React, { Suspense, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { Eye, EyeOff, Lock, Shield } from "lucide-react";
+import { Alert, Button, Card, Form, Input, Layout, Typography } from "antd";
+import {
+  LockOutlined,
+  MoonOutlined,
+  SafetyCertificateOutlined,
+  SunOutlined,
+  UserOutlined,
+} from "@ant-design/icons";
+import { useThemeMode } from "@/context/ThemeContext";
+
+const { Title, Text } = Typography;
 
 function LoginForm() {
   const router = useRouter();
   const searchParams = useSearchParams();
   const nextPath = searchParams.get("next") || "/statistics";
+  const { mode, toggleTheme } = useThemeMode();
 
-  const [username, setUsername] = useState("admin");
-  const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const handleFinish = async (values: { username: string; password: string }) => {
     setSubmitting(true);
     setError(null);
-
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ username: username.trim(), password }),
+        body: JSON.stringify({
+          username: values.username.trim(),
+          password: values.password,
+        }),
       });
       const json = await res.json();
       if (!res.ok) {
@@ -46,105 +55,92 @@ function LoginForm() {
   };
 
   return (
-    <div className="min-h-screen bg-[#060b16] text-[#f1f5f9] flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-xl border border-[#1a2b4c] bg-[#0b1426] p-6 sm:p-8 shadow-2xl space-y-6">
-        <div className="space-y-2 border-b border-[#1a2b4c] pb-5">
-          <div className="flex items-center gap-2.5 text-[#38bdf8]">
-            <Shield className="h-6 w-6 shrink-0" aria-hidden="true" />
-            <span className="font-mono text-xs font-semibold uppercase tracking-wider">
-              RSMM Cyber Defense
-            </span>
+    <Layout className="min-h-screen flex items-center justify-center p-4 relative">
+      <div className="fixed right-4 top-4">
+        <Button
+          icon={mode === "dark" ? <SunOutlined /> : <MoonOutlined />}
+          onClick={toggleTheme}
+        >
+          {mode === "dark" ? "Light" : "Dark"}
+        </Button>
+      </div>
+
+      <Card style={{ width: "100%", maxWidth: 420 }}>
+        <div className="mb-6">
+          <div className="flex items-center gap-2 text-[#1677ff] mb-2">
+            <SafetyCertificateOutlined style={{ fontSize: 24 }} />
+            <Text strong style={{ color: "#1677ff", fontSize: 12 }}>
+              RSMM CYBER DEFENSE
+            </Text>
           </div>
-          <h1 className="text-xl font-bold tracking-tight text-[#f1f5f9]">
+          <Title level={4} style={{ margin: 0 }}>
             Masuk ke WAF Command Center
-          </h1>
-          <p className="text-xs text-[#94a3b8]">
-            Konsol terpadu SafeLine WAF (`10.10.10.52`) &amp; Wazuh SIEM
-            dengan penyimpanan sesi PostgreSQL (`waf_command_center`).
-          </p>
+          </Title>
+          <Text type="secondary" style={{ fontSize: 13 }}>
+            Konsol terpadu SafeLine WAF (10.10.10.52) &amp; Wazuh SIEM
+          </Text>
         </div>
 
-        <form onSubmit={handleSubmit} className="space-y-4">
-          {error && (
-            <div
-              role="alert"
-              className="rounded-md border border-[#7f1d1d] bg-[#2c1117] px-3.5 py-2.5 text-xs text-[#f87171]"
-            >
-              {error}
-            </div>
-          )}
+        {error && (
+          <Alert
+            type="error"
+            showIcon
+            message={error}
+            style={{ marginBottom: 16 }}
+          />
+        )}
 
-          <div>
-            <label
-              htmlFor="login-username"
-              className="block text-xs font-semibold text-[#cbd5e1] mb-1.5"
-            >
-              Nama Pengguna
-            </label>
-            <input
-              id="login-username"
-              type="text"
-              value={username}
-              onChange={(e) => setUsername(e.target.value)}
-              required
+        <Form
+          layout="vertical"
+          initialValues={{ username: "admin" }}
+          onFinish={handleFinish}
+          requiredMark={false}
+        >
+          <Form.Item
+            label="Nama Pengguna"
+            name="username"
+            rules={[{ required: true, message: "Nama pengguna wajib diisi" }]}
+          >
+            <Input
+              size="large"
+              prefix={<UserOutlined />}
               autoComplete="username"
               autoFocus
-              className="w-full min-h-[44px] rounded-md border border-[#243b67] bg-[#060b16] px-3 text-sm text-[#f1f5f9]"
             />
-          </div>
+          </Form.Item>
 
-          <div>
-            <label
-              htmlFor="login-password"
-              className="block text-xs font-semibold text-[#cbd5e1] mb-1.5"
-            >
-              Kata Sandi
-            </label>
-            <div className="relative">
-              <input
-                id="login-password"
-                type={showPassword ? "text" : "password"}
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                autoComplete="current-password"
-                className="w-full min-h-[44px] rounded-md border border-[#243b67] bg-[#060b16] pl-3 pr-12 text-sm text-[#f1f5f9]"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword((v) => !v)}
-                aria-label={
-                  showPassword
-                    ? "Sembunyikan kata sandi"
-                    : "Tampilkan kata sandi"
-                }
-                className="absolute right-1 top-1/2 -translate-y-1/2 min-h-[38px] min-w-[38px] flex items-center justify-center rounded text-[#94a3b8] hover:text-[#f1f5f9]"
-              >
-                {showPassword ? (
-                  <EyeOff className="h-4 w-4" />
-                ) : (
-                  <Eye className="h-4 w-4" />
-                )}
-              </button>
-            </div>
-          </div>
-
-          <button
-            type="submit"
-            disabled={submitting}
-            className="w-full min-h-[44px] inline-flex items-center justify-center gap-2 rounded-md bg-[#38bdf8] px-4 text-sm font-semibold text-[#060b16] hover:bg-[#7dd3fc] disabled:opacity-60"
+          <Form.Item
+            label="Kata Sandi"
+            name="password"
+            rules={[{ required: true, message: "Kata sandi wajib diisi" }]}
           >
-            <Lock className="h-4 w-4" aria-hidden="true" />
-            <span>{submitting ? "Memverifikasi Sesi..." : "Masuk"}</span>
-          </button>
-        </form>
+            <Input.Password
+              size="large"
+              prefix={<LockOutlined />}
+              autoComplete="current-password"
+            />
+          </Form.Item>
 
-        <div className="rounded-md border border-[#1a2b4c] bg-[#081020] px-3.5 py-2.5 text-[11px] text-[#94a3b8]">
-          RSJ dr. H. Marzoeki Mahdi Bogor · Tim SIRS Infrastructure &amp;
-          Security
+          <Form.Item style={{ marginBottom: 8 }}>
+            <Button
+              type="primary"
+              htmlType="submit"
+              size="large"
+              block
+              loading={submitting}
+            >
+              Masuk
+            </Button>
+          </Form.Item>
+        </Form>
+
+        <div className="pt-3 border-t border-gray-500/20 text-center">
+          <Text type="secondary" style={{ fontSize: 11 }}>
+            RSJ dr. H. Marzoeki Mahdi Bogor · Tim SIRS Infrastructure &amp; Security
+          </Text>
         </div>
-      </div>
-    </div>
+      </Card>
+    </Layout>
   );
 }
 
@@ -152,7 +148,7 @@ export default function LoginPage() {
   return (
     <Suspense
       fallback={
-        <div className="min-h-screen bg-[#060b16] text-[#cbd5e1] flex items-center justify-center text-sm">
+        <div className="min-h-screen flex items-center justify-center text-sm">
           Memuat halaman masuk...
         </div>
       }

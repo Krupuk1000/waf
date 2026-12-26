@@ -1,7 +1,26 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import {
+  Alert,
+  App as AntdApp,
+  Button,
+  Card,
+  Col,
+  Form,
+  Input,
+  Popconfirm,
+  Row,
+  Select,
+  Switch,
+  Table,
+  Tag,
+  Typography,
+} from "antd";
+import type { ColumnsType } from "antd/es/table";
 import { useWaf } from "@/context/WafContext";
+
+const { Text } = Typography;
 
 interface UserRow {
   id: number;
@@ -10,7 +29,6 @@ interface UserRow {
   role: "admin" | "operator" | "viewer";
   is_active: boolean;
   last_login_at: string | null;
-  created_at: string;
 }
 
 interface SessionRow {
@@ -20,22 +38,17 @@ interface SessionRow {
   ip_address: string | null;
   user_agent: string | null;
   expires_at: string;
-  created_at: string;
 }
 
 export default function UsersView() {
+  const { message } = AntdApp.useApp();
   const { userRole } = useWaf();
   const [users, setUsers] = useState<UserRow[]>([]);
   const [sessions, setSessions] = useState<SessionRow[]>([]);
   const [currentSessionId, setCurrentSessionId] = useState<string>("");
   const [loading, setLoading] = useState(true);
-  const [feedback, setFeedback] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-
-  const [username, setUsername] = useState("");
-  const [displayName, setDisplayName] = useState("");
-  const [password, setPassword] = useState("");
-  const [role, setRole] = useState<"admin" | "operator" | "viewer">("operator");
+  const [form] = Form.useForm();
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -47,13 +60,13 @@ export default function UsersView() {
       setSessions(json.sessions || []);
       setCurrentSessionId(json.currentSessionId || "");
     } catch (err) {
-      setFeedback(
-        err instanceof Error ? err.message : "Gagal memuat daftar pengguna"
+      message.error(
+        err instanceof Error ? err.message : "Gagal memuat data pengguna"
       );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [message]);
 
   useEffect(() => {
     if (userRole === "admin") loadData();
@@ -62,7 +75,6 @@ export default function UsersView() {
 
   const mutate = async (payload: Record<string, unknown>, okMessage: string) => {
     setBusy(true);
-    setFeedback(null);
     try {
       const res = await fetch("/api/waf/users", {
         method: "POST",
@@ -71,10 +83,10 @@ export default function UsersView() {
       });
       const json = await res.json();
       if (!res.ok) {
-        setFeedback(`Gagal: ${json?.error || res.status}`);
+        message.error(json?.error || `HTTP ${res.status}`);
         return;
       }
-      setFeedback(okMessage);
+      message.success(okMessage);
       await loadData();
     } finally {
       setBusy(false);
@@ -83,259 +95,226 @@ export default function UsersView() {
 
   if (userRole !== "admin") {
     return (
-      <div className="rounded-lg border border-[#7f1d1d] bg-[#2c1117] p-6 text-xs text-[#f87171]">
-        Halaman Manajemen Pengguna &amp; Sesi hanya dapat diakses oleh role{" "}
-        <strong>admin</strong>.
-      </div>
+      <Alert
+        type="error"
+        showIcon
+        message="Akses Ditolak"
+        description="Halaman Manajemen Pengguna & Sesi hanya dapat diakses oleh role admin."
+      />
     );
   }
 
+  const userCols: ColumnsType<UserRow> = [
+    {
+      title: "Username",
+      dataIndex: "username",
+      render: (u: string) => (
+        <Text strong code>
+          {u}
+        </Text>
+      ),
+    },
+    { title: "Nama Lengkap", dataIndex: "display_name" },
+    {
+      title: "Role",
+      dataIndex: "role",
+      width: 140,
+      render: (role: string, u) => (
+        <Select
+          size="small"
+          value={role}
+          disabled={busy}
+          style={{ width: 115 }}
+          onChange={(val) =>
+            mutate(
+              { op: "change-role", userId: u.id, role: val },
+              `Role "${u.username}" diubah ke ${val}.`
+            )
+          }
+          options={[
+            { value: "admin", label: "admin" },
+            { value: "operator", label: "operator" },
+            { value: "viewer", label: "viewer" },
+          ]}
+        />
+      ),
+    },
+    {
+      title: "Status",
+      dataIndex: "is_active",
+      width: 110,
+      render: (active: boolean, u) => (
+        <Switch
+          checked={active}
+          disabled={busy}
+          checkedChildren="Aktif"
+          unCheckedChildren="Off"
+          onChange={(checked) =>
+            mutate(
+              { op: "toggle-active", userId: u.id, isActive: checked },
+              `Status "${u.username}" diperbarui.`
+            )
+          }
+        />
+      ),
+    },
+    {
+      title: "Login Terakhir (WIB)",
+      dataIndex: "last_login_at",
+      render: (ts: string | null) =>
+        ts ? (
+          <Text code className="text-xs">
+            {new Date(ts).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })}
+          </Text>
+        ) : (
+          "-"
+        ),
+    },
+  ];
+
+  const sessionCols: ColumnsType<SessionRow> = [
+    {
+      title: "Pengguna",
+      dataIndex: "username",
+      render: (u: string, s) => (
+        <span>
+          <Text code>{u}</Text>{" "}
+          {s.id === currentSessionId && <Tag color="green">saat ini</Tag>}
+        </span>
+      ),
+    },
+    {
+      title: "IP Klien",
+      dataIndex: "ip_address",
+      render: (ip: string | null) => <Text code>{ip || "-"}</Text>,
+    },
+    { title: "User-Agent", dataIndex: "user_agent", ellipsis: true },
+    {
+      title: "Kedaluwarsa (WIB)",
+      dataIndex: "expires_at",
+      width: 175,
+      render: (ts: string) => (
+        <Text code className="text-xs">
+          {new Date(ts).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })}
+        </Text>
+      ),
+    },
+    {
+      title: "Aksi",
+      key: "revoke",
+      width: 115,
+      render: (_, s) => (
+        <Popconfirm
+          title={`Cabut sesi ${s.username}?`}
+          onConfirm={() =>
+            mutate(
+              { op: "revoke-session", sessionId: s.id },
+              `Sesi ${s.username} dicabut.`
+            )
+          }
+        >
+          <Button size="small" danger>
+            Cabut Sesi
+          </Button>
+        </Popconfirm>
+      ),
+    },
+  ];
+
   return (
     <div className="space-y-4">
-      <div className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-bold text-[#f1f5f9]">
-            Manajemen Pengguna &amp; Sesi Aktif (PostgreSQL `waf_command_center`)
-          </h2>
-          <p className="text-xs text-[#94a3b8] mt-0.5">
-            Kelola akun tim SIRS (Admin, Operator, Viewer) serta pantau dan
-            cabut sesi login aktif.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={loadData}
-          className="min-h-[38px] rounded-md border border-[#243b67] bg-[#0f1d36] px-3 text-xs font-semibold text-[#38bdf8]"
-        >
-          Muat Ulang
-        </button>
-      </div>
-
-      {feedback && (
-        <div
-          role="status"
-          className="rounded-lg border border-[#1e4976] bg-[#0d2238] px-4 py-2.5 text-xs text-[#38bdf8]"
-        >
-          {feedback}
-        </div>
-      )}
-
-      {/* Create User Form */}
-      <section className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4 space-y-3">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-[#cbd5e1]">
-          Tambah Pengguna Baru
-        </h3>
-        <form
-          onSubmit={async (e) => {
-            e.preventDefault();
+      <Card
+        size="small"
+        title="Tambah Pengguna Baru (PostgreSQL waf_command_center)"
+        extra={
+          <Button onClick={loadData} loading={loading}>
+            Muat Ulang
+          </Button>
+        }
+      >
+        <Form
+          form={form}
+          layout="vertical"
+          initialValues={{ role: "operator" }}
+          onFinish={async (vals) => {
             await mutate(
-              { op: "create", username, displayName, password, role },
-              `Pengguna "${username}" berhasil ditambahkan.`
+              { op: "create", ...vals },
+              `Pengguna "${vals.username}" ditambahkan.`
             );
-            setUsername("");
-            setDisplayName("");
-            setPassword("");
+            form.resetFields(["username", "displayName", "password"]);
           }}
-          className="grid grid-cols-1 sm:grid-cols-5 gap-2.5 text-xs"
         >
-          <input
-            type="text"
-            required
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            placeholder="Username (misal: operator1)"
-            className="min-h-[40px] rounded border border-[#243b67] bg-[#060b16] px-3 font-mono text-[#f1f5f9]"
-          />
-          <input
-            type="text"
-            value={displayName}
-            onChange={(e) => setDisplayName(e.target.value)}
-            placeholder="Nama Lengkap"
-            className="min-h-[40px] rounded border border-[#243b67] bg-[#060b16] px-3 text-[#f1f5f9]"
-          />
-          <input
-            type="password"
-            required
-            minLength={8}
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            placeholder="Kata sandi (min 8 kar)"
-            className="min-h-[40px] rounded border border-[#243b67] bg-[#060b16] px-3 text-[#f1f5f9]"
-          />
-          <select
-            value={role}
-            onChange={(e) =>
-              setRole(e.target.value as "admin" | "operator" | "viewer")
-            }
-            className="min-h-[40px] rounded border border-[#243b67] bg-[#060b16] px-3 text-[#f1f5f9]"
-          >
-            <option value="admin">Admin (Penuh)</option>
-            <option value="operator">Operator (Blokir &amp; Mode)</option>
-            <option value="viewer">Viewer (Baca Saja)</option>
-          </select>
-          <button
-            type="submit"
-            disabled={busy}
-            className="min-h-[40px] rounded bg-[#38bdf8] px-4 font-semibold text-[#060b16] hover:bg-[#7dd3fc]"
-          >
-            Buat Akun
-          </button>
-        </form>
-      </section>
+          <Row gutter={12}>
+            <Col xs={24} sm={12} lg={5}>
+              <Form.Item
+                label="Username"
+                name="username"
+                rules={[{ required: true, message: "Wajib diisi" }]}
+              >
+                <Input placeholder="operator1" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12} lg={6}>
+              <Form.Item label="Nama Lengkap" name="displayName">
+                <Input placeholder="Tim SIRS RSMM" />
+              </Form.Item>
+            </Col>
+            <Col xs={24} sm={12} lg={5}>
+              <Form.Item
+                label="Kata Sandi"
+                name="password"
+                rules={[
+                  { required: true, message: "Wajib diisi" },
+                  { min: 8, message: "Minimal 8 karakter" },
+                ]}
+              >
+                <Input.Password placeholder="Minimal 8 karakter" />
+              </Form.Item>
+            </Col>
+            <Col xs={12} sm={6} lg={4}>
+              <Form.Item label="Role" name="role">
+                <Select
+                  options={[
+                    { value: "admin", label: "Admin (Penuh)" },
+                    { value: "operator", label: "Operator" },
+                    { value: "viewer", label: "Viewer (Baca)" },
+                  ]}
+                />
+              </Form.Item>
+            </Col>
+            <Col xs={12} sm={6} lg={4} className="flex items-end">
+              <Form.Item style={{ width: "100%" }}>
+                <Button type="primary" htmlType="submit" block loading={busy}>
+                  Buat Akun
+                </Button>
+              </Form.Item>
+            </Col>
+          </Row>
+        </Form>
+      </Card>
 
-      {/* Users Table */}
-      <section className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] overflow-hidden">
-        <div className="overflow-x-auto">
-          <table className="w-full min-w-[700px] border-collapse text-left text-xs">
-            <thead className="bg-[#081020] text-[11px] uppercase text-[#94a3b8] border-b border-[#1a2b4c]">
-              <tr>
-                <th className="px-3 py-2.5">Username</th>
-                <th className="px-3 py-2.5">Nama</th>
-                <th className="px-3 py-2.5">Role</th>
-                <th className="px-3 py-2.5">Status</th>
-                <th className="px-3 py-2.5">Login Terakhir</th>
-                <th className="px-3 py-2.5 text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#13203b]">
-              {loading ? (
-                <tr>
-                  <td colSpan={6} className="px-4 py-6 text-center text-[#94a3b8]">
-                    Memuat pengguna dari PostgreSQL...
-                  </td>
-                </tr>
-              ) : (
-                users.map((u) => (
-                  <tr key={u.id}>
-                    <td className="px-3 py-2.5 font-mono font-semibold text-[#38bdf8]">
-                      {u.username}
-                    </td>
-                    <td className="px-3 py-2.5 text-[#f1f5f9]">
-                      {u.display_name}
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <select
-                        value={u.role}
-                        disabled={busy}
-                        onChange={(e) =>
-                          mutate(
-                            {
-                              op: "change-role",
-                              userId: u.id,
-                              role: e.target.value,
-                            },
-                            `Role "${u.username}" diubah ke ${e.target.value}.`
-                          )
-                        }
-                        className="rounded border border-[#243b67] bg-[#060b16] px-2 py-1 text-xs text-[#f1f5f9]"
-                      >
-                        <option value="admin">admin</option>
-                        <option value="operator">operator</option>
-                        <option value="viewer">viewer</option>
-                      </select>
-                    </td>
-                    <td className="px-3 py-2.5">
-                      <span
-                        className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${
-                          u.is_active
-                            ? "border-[#065f46] bg-[#064e3b]/60 text-[#34d399]"
-                            : "border-[#7f1d1d] bg-[#2c1117] text-[#f87171]"
-                        }`}
-                      >
-                        {u.is_active ? "Aktif" : "Nonaktif"}
-                      </span>
-                    </td>
-                    <td className="px-3 py-2.5 font-mono text-[#94a3b8]">
-                      {u.last_login_at
-                        ? new Date(u.last_login_at).toLocaleString("id-ID", {
-                            timeZone: "Asia/Jakarta",
-                          })
-                        : "-"}
-                    </td>
-                    <td className="px-3 py-2.5 text-right space-x-2">
-                      <button
-                        type="button"
-                        disabled={busy}
-                        onClick={() =>
-                          mutate(
-                            {
-                              op: "toggle-active",
-                              userId: u.id,
-                              isActive: !u.is_active,
-                            },
-                            `Status "${u.username}" diperbarui.`
-                          )
-                        }
-                        className="rounded border border-[#243b67] bg-[#0f1d36] px-2.5 py-1 text-[11px] text-[#cbd5e1]"
-                      >
-                        {u.is_active ? "Nonaktifkan" : "Aktifkan"}
-                      </button>
-                    </td>
-                  </tr>
-                ))
-              )}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <Card size="small" title="Daftar Pengguna">
+        <Table
+          size="small"
+          rowKey="id"
+          loading={loading}
+          columns={userCols}
+          dataSource={users}
+          pagination={false}
+          scroll={{ x: 640 }}
+        />
+      </Card>
 
-      {/* Active Sessions */}
-      <section className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4 space-y-3">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-[#cbd5e1]">
-          Sesi Aktif ({sessions.length})
-        </h3>
-        <div className="overflow-x-auto rounded border border-[#1a2b4c]">
-          <table className="w-full min-w-[640px] border-collapse text-left text-xs">
-            <thead className="bg-[#081020] text-[11px] uppercase text-[#94a3b8] border-b border-[#1a2b4c]">
-              <tr>
-                <th className="px-3 py-2">Pengguna</th>
-                <th className="px-3 py-2">IP Klien</th>
-                <th className="px-3 py-2">User-Agent</th>
-                <th className="px-3 py-2">Kedaluwarsa (WIB)</th>
-                <th className="px-3 py-2 text-right">Aksi</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-[#13203b]">
-              {sessions.map((s) => (
-                <tr key={s.id}>
-                  <td className="px-3 py-2 font-mono text-[#38bdf8]">
-                    {s.username}{" "}
-                    {s.id === currentSessionId && (
-                      <span className="text-[10px] text-[#34d399]">(saat ini)</span>
-                    )}
-                  </td>
-                  <td className="px-3 py-2 font-mono text-[#cbd5e1]">
-                    {s.ip_address || "-"}
-                  </td>
-                  <td className="px-3 py-2 max-w-[260px] truncate text-[#94a3b8]">
-                    {s.user_agent || "-"}
-                  </td>
-                  <td className="px-3 py-2 font-mono text-[#cbd5e1]">
-                    {new Date(s.expires_at).toLocaleString("id-ID", {
-                      timeZone: "Asia/Jakarta",
-                    })}
-                  </td>
-                  <td className="px-3 py-2 text-right">
-                    <button
-                      type="button"
-                      disabled={busy}
-                      onClick={() =>
-                        mutate(
-                          { op: "revoke-session", sessionId: s.id },
-                          `Sesi ${s.username} dicabut.`
-                        )
-                      }
-                      className="rounded border border-[#7f1d1d] bg-[#2c1117] px-2.5 py-1 text-[11px] font-semibold text-[#f87171]"
-                    >
-                      Cabut Sesi
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </section>
+      <Card size="small" title={`Sesi Login Aktif (${sessions.length})`}>
+        <Table
+          size="small"
+          rowKey="id"
+          columns={sessionCols}
+          dataSource={sessions}
+          pagination={false}
+          scroll={{ x: 640 }}
+        />
+      </Card>
     </div>
   );
 }

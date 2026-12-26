@@ -1,0 +1,102 @@
+"use client";
+
+import React, { createContext, useContext, useEffect, useState } from "react";
+import "@ant-design/v5-patch-for-react-19";
+import { App as AntdApp, ConfigProvider, theme } from "antd";
+import idID from "antd/locale/id_ID";
+
+export type ThemeMode = "light" | "dark";
+
+interface ThemeContextValue {
+  mode: ThemeMode;
+  toggleTheme: () => void;
+  setThemeMode: (m: ThemeMode) => void;
+}
+
+const ThemeContext = createContext<ThemeContextValue>({
+  mode: "light",
+  toggleTheme: () => {},
+  setThemeMode: () => {},
+});
+
+const STORAGE_KEY = "rsmm_waf_theme_mode";
+
+export function ThemeProvider({ children }: { children: React.ReactNode }) {
+  const [mode, setMode] = useState<ThemeMode>("light");
+
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(STORAGE_KEY);
+      if (saved === "dark" || saved === "light") {
+        setMode(saved);
+      }
+    } catch {
+      // ignore storage failures
+    }
+  }, []);
+
+  const setThemeMode = (next: ThemeMode) => {
+    setMode(next);
+    try {
+      window.localStorage.setItem(STORAGE_KEY, next);
+    } catch {
+      // ignore storage failures
+    }
+  };
+
+  const toggleTheme = () => {
+    setThemeMode(mode === "light" ? "dark" : "light");
+  };
+
+  const isDark = mode === "dark";
+
+  return (
+    <ThemeContext.Provider value={{ mode, toggleTheme, setThemeMode }}>
+      <ConfigProvider
+        locale={idID}
+        theme={{
+          algorithm: isDark ? theme.darkAlgorithm : theme.defaultAlgorithm,
+          token: {
+            colorPrimary: "#1677ff",
+            borderRadius: 6,
+            fontFamily:
+              "var(--font-sans), -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif",
+            fontFamilyCode:
+              "var(--font-mono), ui-monospace, SFMono-Regular, Menlo, monospace",
+            ...(isDark
+              ? {
+                  colorBgLayout: "#111317",
+                  colorBgContainer: "#181b20",
+                  colorBorderSecondary: "#2a2f38",
+                }
+              : {
+                  colorBgLayout: "#f4f6f9",
+                  colorBgContainer: "#ffffff",
+                  colorBorderSecondary: "#e5e7eb",
+                }),
+          },
+          components: {
+            Layout: {
+              siderBg: isDark ? "#14171c" : "#0f172a",
+              headerBg: isDark ? "#181b20" : "#ffffff",
+            },
+            Menu: {
+              darkItemBg: "#0f172a",
+              darkSubMenuItemBg: "#0b1120",
+              darkItemSelectedBg: "#1677ff",
+            },
+            Card: {
+              paddingLG: 18,
+            },
+          },
+        }}
+      >
+        <AntdApp>{children}</AntdApp>
+      </ConfigProvider>
+    </ThemeContext.Provider>
+  );
+}
+
+export function useThemeMode() {
+  return useContext(ThemeContext);
+}

@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import { Plus_Jakarta_Sans, JetBrains_Mono } from "next/font/google";
+import { AntdRegistry } from "@ant-design/nextjs-registry";
+import { ThemeProvider } from "@/context/ThemeContext";
 import "./globals.css";
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -30,8 +32,10 @@ export default function RootLayout({
       lang="id"
       className={`${plusJakarta.variable} ${jetbrainsMono.variable}`}
     >
-      <body className="min-h-screen bg-[#060b16] text-[#f1f5f9] font-sans antialiased selection:bg-[#38bdf8]/30 selection:text-white">
-        {children}
+      <body className="min-h-screen font-sans antialiased">
+        <AntdRegistry>
+          <ThemeProvider>{children}</ThemeProvider>
+        </AntdRegistry>
       </body>
     </html>
   );

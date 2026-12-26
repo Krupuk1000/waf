@@ -1,24 +1,38 @@
 "use client";
 
 import React, { useCallback, useEffect, useState } from "react";
+import {
+  App as AntdApp,
+  Button,
+  Card,
+  Col,
+  Form,
+  InputNumber,
+  Row,
+  Switch,
+  Table,
+  Tag,
+  Typography,
+} from "antd";
 import { useWaf } from "@/context/WafContext";
 import type { SafeLineWaitingConfig } from "@/lib/types";
+
+const { Text } = Typography;
 
 interface WaitingSiteItem {
   id: number;
   name: string;
   domains: string[];
-  mode: number;
   waiting: SafeLineWaitingConfig | null;
 }
 
 export default function WaitingRoomView() {
+  const { message } = AntdApp.useApp();
   const { userRole, openLogin } = useWaf();
   const [sites, setSites] = useState<WaitingSiteItem[]>([]);
   const [waitingLogs, setWaitingLogs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [feedback, setFeedback] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<
     Record<
       number,
@@ -51,13 +65,13 @@ export default function WaitingRoomView() {
       }
       setDrafts(nextDrafts);
     } catch (err) {
-      setFeedback(
+      message.error(
         err instanceof Error ? err.message : "Gagal memuat data Waiting Room"
       );
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [message]);
 
   useEffect(() => {
     loadData();
@@ -65,7 +79,7 @@ export default function WaitingRoomView() {
 
   const saveSiteWaiting = async (siteId: number, overrideEnabled?: boolean) => {
     if (userRole === "viewer") {
-      setFeedback("Role Viewer hanya memiliki akses baca. Gunakan akun Operator/Admin.");
+      message.warning("Role Viewer hanya memiliki akses baca.");
       return;
     }
     if (!userRole) {
@@ -76,7 +90,6 @@ export default function WaitingRoomView() {
     if (!d) return;
 
     setBusyId(siteId);
-    setFeedback(null);
     try {
       const res = await fetch("/api/waf/sites/config", {
         method: "POST",
@@ -93,10 +106,10 @@ export default function WaitingRoomView() {
       });
       const json = await res.json();
       if (!res.ok) {
-        setFeedback(`Gagal menyimpan Waiting Room Situs #${siteId}: ${json?.error}`);
+        message.error(json?.error || `HTTP ${res.status}`);
         return;
       }
-      setFeedback(`Konfigurasi Waiting Room Situs #${siteId} berhasil disimpan.`);
+      message.success(`Waiting Room Situs #${siteId} disimpan.`);
       await loadData();
     } finally {
       setBusyId(null);
@@ -105,200 +118,137 @@ export default function WaitingRoomView() {
 
   return (
     <div className="space-y-4">
-      <div className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <h2 className="text-sm font-bold text-[#f1f5f9]">
-            HTTP Flood — Waiting Room (Antrean Virtual Pengunjung)
-          </h2>
-          <p className="text-xs text-[#94a3b8] mt-0.5">
-            Mengatur batas pengguna bersamaan (*concurrent users*), kapasitas
-            antrean, dan timeout sesi per situs saat lonjakan trafik tinggi.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={loadData}
-          className="min-h-[38px] rounded-md border border-[#243b67] bg-[#0f1d36] px-3 text-xs font-semibold text-[#38bdf8]"
-        >
-          Muat Ulang
-        </button>
-      </div>
+      <Card
+        size="small"
+        title="HTTP Flood — Waiting Room (Antrean Virtual Pengunjung)"
+        extra={
+          <Button onClick={loadData} loading={loading}>
+            Muat Ulang
+          </Button>
+        }
+      >
+        <Text type="secondary" className="text-xs">
+          Mengatur batas pengguna bersamaan, kapasitas antrean, dan timeout sesi
+          per situs saat lonjakan trafik tinggi.
+        </Text>
+      </Card>
 
-      {feedback && (
-        <div
-          role="status"
-          className="rounded-lg border border-[#1e4976] bg-[#0d2238] px-4 py-2.5 text-xs text-[#38bdf8]"
-        >
-          {feedback}
-        </div>
-      )}
-
-      {loading ? (
-        <div className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-8 text-center text-xs text-[#94a3b8]">
-          Memuat konfigurasi Waiting Room per situs...
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-2 gap-4">
-          {sites.map((s) => {
-            const d = drafts[s.id] || {
-              is_enabled: false,
-              max_concurrent: 5,
-              max_waiting: 0,
-              session_timeout: 3,
-            };
-            return (
-              <section
-                key={s.id}
-                className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4 space-y-3 text-xs"
+      <Row gutter={[16, 16]}>
+        {sites.map((s) => {
+          const d = drafts[s.id] || {
+            is_enabled: false,
+            max_concurrent: 5,
+            max_waiting: 0,
+            session_timeout: 3,
+          };
+          return (
+            <Col xs={24} xl={12} key={s.id}>
+              <Card
+                size="small"
+                title={
+                  <span>
+                    <Text code className="mr-2">
+                      #{s.id}
+                    </Text>
+                    {s.name}
+                  </span>
+                }
+                extra={
+                  <Switch
+                    checked={d.is_enabled}
+                    disabled={busyId === s.id}
+                    checkedChildren="Aktif"
+                    unCheckedChildren="Nonaktif"
+                    onChange={(checked) => saveSiteWaiting(s.id, checked)}
+                  />
+                }
               >
-                <div className="flex flex-wrap items-start justify-between gap-2">
-                  <div className="min-w-[200px] flex-1">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono font-bold text-[#38bdf8]">
-                        Situs #{s.id}
-                      </span>
-                      <span
-                        className={`rounded border px-2 py-0.5 text-[11px] font-semibold ${
-                          d.is_enabled
-                            ? "border-[#065f46] bg-[#064e3b]/60 text-[#34d399]"
-                            : "border-[#243b67] bg-[#0f1d36] text-[#94a3b8]"
-                        }`}
-                      >
-                        {d.is_enabled ? "Aktif" : "Nonaktif"}
-                      </span>
-                    </div>
-                    <h3 className="mt-1 text-sm font-semibold text-[#f1f5f9]">
-                      {s.name}
-                    </h3>
-                    <p className="font-mono text-[11px] text-[#94a3b8] truncate">
-                      {s.domains.join(", ")}
-                    </p>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={busyId === s.id}
-                    onClick={() => saveSiteWaiting(s.id, !d.is_enabled)}
-                    className={`min-h-[38px] rounded border px-3 text-xs font-semibold ${
-                      d.is_enabled
-                        ? "border-[#7f1d1d] bg-[#2c1117] text-[#f87171]"
-                        : "border-[#065f46] bg-[#064e3b]/60 text-[#34d399]"
-                    }`}
-                  >
-                    {d.is_enabled ? "Nonaktifkan" : "Aktifkan"}
-                  </button>
+                <div className="flex flex-wrap gap-1 mb-3">
+                  {s.domains.map((dom) => (
+                    <Tag key={dom} className="m-0 font-mono-num">
+                      {dom}
+                    </Tag>
+                  ))}
                 </div>
-
-                <div className="grid grid-cols-3 gap-2.5">
-                  <div>
-                    <label className="block text-[11px] text-[#94a3b8] mb-1">
-                      Maks Bersamaan
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={d.max_concurrent}
-                      onChange={(e) =>
-                        setDrafts((prev) => ({
-                          ...prev,
-                          [s.id]: {
-                            ...d,
-                            max_concurrent: Math.max(1, Number(e.target.value)),
-                          },
-                        }))
-                      }
-                      className="w-full min-h-[38px] rounded border border-[#243b67] bg-[#060b16] px-2.5 font-mono text-[#f1f5f9]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] text-[#94a3b8] mb-1">
-                      Maks Antrean (0=Unl)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={d.max_waiting}
-                      onChange={(e) =>
-                        setDrafts((prev) => ({
-                          ...prev,
-                          [s.id]: {
-                            ...d,
-                            max_waiting: Math.max(0, Number(e.target.value)),
-                          },
-                        }))
-                      }
-                      className="w-full min-h-[38px] rounded border border-[#243b67] bg-[#060b16] px-2.5 font-mono text-[#f1f5f9]"
-                    />
-                  </div>
-
-                  <div>
-                    <label className="block text-[11px] text-[#94a3b8] mb-1">
-                      Timeout Sesi (Mnt)
-                    </label>
-                    <input
-                      type="number"
-                      min={1}
-                      value={d.session_timeout}
-                      onChange={(e) =>
-                        setDrafts((prev) => ({
-                          ...prev,
-                          [s.id]: {
-                            ...d,
-                            session_timeout: Math.max(1, Number(e.target.value)),
-                          },
-                        }))
-                      }
-                      className="w-full min-h-[38px] rounded border border-[#243b67] bg-[#060b16] px-2.5 font-mono text-[#f1f5f9]"
-                    />
-                  </div>
-                </div>
-
+                <Form layout="vertical">
+                  <Row gutter={12}>
+                    <Col span={8}>
+                      <Form.Item label="Maks Bersamaan" style={{ marginBottom: 8 }}>
+                        <InputNumber
+                          min={1}
+                          style={{ width: "100%" }}
+                          value={d.max_concurrent}
+                          onChange={(val) =>
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [s.id]: { ...d, max_concurrent: Number(val || 1) },
+                            }))
+                          }
+                        />
+                      </Form.Item>
+                    </Col>
+                    <Col span={8}>
+                      <Form.Item label="Maks Antrean (0=Unl)" style={{ marginBottom: 8 }}>
+                        <InputNumber
+                          min={0}
+                          style={{ width: "100%" }}
+                          value={d.max_waiting}
+                          onChange={(val) =>
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [s.id]: { ...d, max_waiting: Number(val || 0) },
+                            }))
+                          }
+                        />
+                      </Form.Item>
+                    </Col>
+                    <Col span={8}>
+                      <Form.Item label="Timeout (Menit)" style={{ marginBottom: 8 }}>
+                        <InputNumber
+                          min={1}
+                          style={{ width: "100%" }}
+                          value={d.session_timeout}
+                          onChange={(val) =>
+                            setDrafts((prev) => ({
+                              ...prev,
+                              [s.id]: { ...d, session_timeout: Number(val || 1) },
+                            }))
+                          }
+                        />
+                      </Form.Item>
+                    </Col>
+                  </Row>
+                </Form>
                 <div className="flex justify-end">
-                  <button
-                    type="button"
-                    disabled={busyId === s.id}
+                  <Button
+                    type="primary"
+                    size="small"
+                    loading={busyId === s.id}
                     onClick={() => saveSiteWaiting(s.id)}
-                    className="min-h-[38px] rounded bg-[#38bdf8] px-4 text-xs font-semibold text-[#060b16] hover:bg-[#7dd3fc] disabled:opacity-60"
                   >
                     Simpan Pengaturan
-                  </button>
+                  </Button>
                 </div>
-              </section>
-            );
-          })}
-        </div>
-      )}
+              </Card>
+            </Col>
+          );
+        })}
+      </Row>
 
-      <section className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4 space-y-2">
-        <h3 className="text-xs font-bold uppercase tracking-wider text-[#cbd5e1]">
-          Log Aktivasi Waiting Room ({waitingLogs.length})
-        </h3>
-        {waitingLogs.length === 0 ? (
-          <p className="text-xs text-[#94a3b8]">
-            Belum ada aktivasi Waiting Room tercatat pada periode saat ini.
-          </p>
-        ) : (
-          <div className="overflow-x-auto rounded border border-[#1a2b4c]">
-            <table className="w-full min-w-[600px] border-collapse text-left text-xs">
-              <thead className="bg-[#081020] text-[11px] uppercase text-[#94a3b8] border-b border-[#1a2b4c]">
-                <tr>
-                  <th className="px-3 py-2">Detail Log Waiting Room</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-[#13203b]">
-                {waitingLogs.map((log, i) => (
-                  <tr key={i}>
-                    <td className="px-3 py-2 font-mono text-[11px] text-[#cbd5e1]">
-                      {JSON.stringify(log)}
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      <Card size="small" title={`Log Aktivasi Waiting Room (${waitingLogs.length})`}>
+        <Table
+          size="small"
+          rowKey={(_, idx) => String(idx)}
+          dataSource={waitingLogs}
+          pagination={{ pageSize: 10 }}
+          columns={[
+            {
+              title: "Detail Log Waiting Room",
+              render: (_, r) => <Text code>{JSON.stringify(r)}</Text>,
+            },
+          ]}
+        />
+      </Card>
     </div>
   );
 }

@@ -4,7 +4,9 @@ import React, { useEffect, useMemo, useRef, useState } from "react";
 import { geoNaturalEarth1, geoPath } from "d3-geo";
 import { feature } from "topojson-client";
 import worldAtlas from "world-atlas/countries-110m.json";
+import { Tag } from "antd";
 import { getAtlasCountryName } from "@/lib/geo/countryCodes";
+import { useThemeMode } from "@/context/ThemeContext";
 import type { GeoArcSource, UnifiedFeedEvent } from "@/lib/types";
 
 interface ThreatMapProps {
@@ -27,7 +29,6 @@ interface ActiveProjectile {
   progress: number;
   speed: number;
   color: string;
-  glowColor: string;
   size: number;
 }
 
@@ -40,7 +41,7 @@ interface ImpactRipple {
 }
 
 const LOGICAL_WIDTH = 960;
-const LOGICAL_HEIGHT = 440;
+const LOGICAL_HEIGHT = 420;
 
 export default function ThreatMap({
   geoArcs,
@@ -51,6 +52,8 @@ export default function ThreatMap({
   reducedMotion,
   loading,
 }: ThreatMapProps) {
+  const { mode } = useThemeMode();
+  const isDark = mode === "dark";
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const [hoveredSource, setHoveredSource] = useState<GeoArcSource | null>(null);
   const [pinnedSource, setPinnedSource] = useState<GeoArcSource | null>(null);
@@ -72,8 +75,8 @@ export default function ThreatMap({
 
     const proj = geoNaturalEarth1().fitExtent(
       [
-        [14, 14],
-        [LOGICAL_WIDTH - 14, LOGICAL_HEIGHT - 12],
+        [12, 12],
+        [LOGICAL_WIDTH - 12, LOGICAL_HEIGHT - 12],
       ],
       filteredCollection as any
     );
@@ -91,7 +94,7 @@ export default function ThreatMap({
 
   const targetPoint = useMemo(() => {
     const pt = projection([targetCoords.lon, targetCoords.lat]);
-    return pt ? { x: pt[0], y: pt[1] } : { x: 720, y: 260 };
+    return pt ? { x: pt[0], y: pt[1] } : { x: 720, y: 250 };
   }, [projection, targetCoords]);
 
   const projectedSources = useMemo(() => {
@@ -139,23 +142,18 @@ export default function ThreatMap({
     const prevIds = latestEventIdsRef.current;
     const fresh = recentEvents.filter((ev) => !prevIds.has(ev.id));
     if (prevIds.size > 0 && fresh.length > 0) {
-      for (const ev of fresh.slice(0, 8)) {
+      for (const ev of fresh.slice(0, 6)) {
         if (ev.lat === null || ev.lon === null) continue;
         const pt = projection([ev.lon, ev.lat]);
         if (!pt) continue;
         const tx = targetPoint.x;
         const ty = targetPoint.y;
         const dist = Math.hypot(tx - pt[0], ty - pt[1]);
-        const arcLift = Math.min(130, Math.max(26, dist * 0.27));
+        const arcLift = Math.min(120, Math.max(24, dist * 0.25));
         const isCritical =
           ev.action === "deny" ||
           /^5\d{2}$/.test(ev.statusCode) ||
           ev.ruleLevel >= 9;
-        const color = isCritical
-          ? "#ef4444"
-          : ev.source === "safeline"
-          ? "#38bdf8"
-          : "#fbbf24";
         stateRef.current.projectiles.push({
           sourceX: pt[0],
           sourceY: pt[1],
@@ -164,14 +162,13 @@ export default function ThreatMap({
           ctrlX: (pt[0] + tx) / 2,
           ctrlY: Math.min(pt[1], ty) - arcLift,
           progress: 0,
-          speed: 0.011 + Math.random() * 0.007,
-          color,
-          glowColor: isCritical
-            ? "rgba(239, 68, 68, 0.55)"
+          speed: 0.012 + Math.random() * 0.006,
+          color: isCritical
+            ? "#cf1322"
             : ev.source === "safeline"
-            ? "rgba(56, 189, 248, 0.55)"
-            : "rgba(251, 191, 36, 0.55)",
-          size: isCritical ? 3.2 : 2.5,
+            ? "#1677ff"
+            : "#fa8c16",
+          size: isCritical ? 3.0 : 2.4,
         });
       }
     }
@@ -204,10 +201,10 @@ export default function ThreatMap({
       ctx.clearRect(0, 0, LOGICAL_WIDTH, LOGICAL_HEIGHT);
       const { sources, target } = st;
 
-      for (let i = 0; i < Math.min(sources.length, 22); i++) {
+      for (let i = 0; i < Math.min(sources.length, 20); i++) {
         const src = sources[i];
         const dist = Math.hypot(target.x - src.x, target.y - src.y);
-        const arcLift = Math.min(130, Math.max(24, dist * 0.27));
+        const arcLift = Math.min(120, Math.max(22, dist * 0.25));
         const ctrlX = (src.x + target.x) / 2;
         const ctrlY = Math.min(src.y, target.y) - arcLift;
 
@@ -216,10 +213,10 @@ export default function ThreatMap({
         ctx.quadraticCurveTo(ctrlX, ctrlY, target.x, target.y);
         ctx.strokeStyle =
           src.severity === "critical"
-            ? "rgba(239, 68, 68, 0.22)"
+            ? "rgba(207, 19, 34, 0.24)"
             : src.source === "safeline"
-            ? "rgba(56, 189, 248, 0.20)"
-            : "rgba(251, 191, 36, 0.17)";
+            ? "rgba(22, 119, 255, 0.25)"
+            : "rgba(250, 140, 22, 0.22)";
         ctx.lineWidth = 1;
         ctx.stroke();
       }
@@ -227,28 +224,28 @@ export default function ThreatMap({
       for (const src of sources) {
         const isCrit = src.severity === "critical";
         const baseColor = isCrit
-          ? "#ef4444"
+          ? "#cf1322"
           : src.source === "safeline"
-          ? "#38bdf8"
-          : "#fb923c";
+          ? "#1677ff"
+          : "#fa8c16";
         ctx.beginPath();
-        ctx.arc(src.x, src.y, 6.2, 0, Math.PI * 2);
+        ctx.arc(src.x, src.y, 5.5, 0, Math.PI * 2);
         ctx.fillStyle = isCrit
-          ? "rgba(239, 68, 68, 0.2)"
+          ? "rgba(207, 19, 34, 0.16)"
           : src.source === "safeline"
-          ? "rgba(56, 189, 248, 0.2)"
-          : "rgba(251, 146, 60, 0.2)";
+          ? "rgba(22, 119, 255, 0.18)"
+          : "rgba(250, 140, 22, 0.18)";
         ctx.fill();
 
         ctx.beginPath();
-        ctx.arc(src.x, src.y, 2.7, 0, Math.PI * 2);
+        ctx.arc(src.x, src.y, 2.6, 0, Math.PI * 2);
         ctx.fillStyle = baseColor;
         ctx.fill();
       }
 
       const isAnimating = !st.paused && !st.reducedMotion;
       if (isAnimating && sources.length > 0) {
-        if (now - st.lastSpawnMs > 540 && st.projectiles.length < 14) {
+        if (now - st.lastSpawnMs > 620 && st.projectiles.length < 12) {
           const totalWeight = sources.reduce(
             (sum, s) => sum + Math.sqrt(Math.max(1, s.count)),
             0
@@ -263,13 +260,8 @@ export default function ThreatMap({
             }
           }
           const dist = Math.hypot(target.x - chosen.x, target.y - chosen.y);
-          const arcLift = Math.min(130, Math.max(24, dist * 0.27));
+          const arcLift = Math.min(120, Math.max(22, dist * 0.25));
           const isCrit = chosen.severity === "critical";
-          const color = isCrit
-            ? "#ef4444"
-            : chosen.source === "safeline"
-            ? "#38bdf8"
-            : "#fbbf24";
           st.projectiles.push({
             sourceX: chosen.x,
             sourceY: chosen.y,
@@ -278,14 +270,13 @@ export default function ThreatMap({
             ctrlX: (chosen.x + target.x) / 2,
             ctrlY: Math.min(chosen.y, target.y) - arcLift,
             progress: 0,
-            speed: 0.0085 + Math.random() * 0.0065,
-            color,
-            glowColor: isCrit
-              ? "rgba(239, 68, 68, 0.6)"
+            speed: 0.009 + Math.random() * 0.005,
+            color: isCrit
+              ? "#cf1322"
               : chosen.source === "safeline"
-              ? "rgba(56, 189, 248, 0.55)"
-              : "rgba(251, 191, 36, 0.55)",
-            size: isCrit ? 3.2 : 2.5,
+              ? "#1677ff"
+              : "#fa8c16",
+            size: isCrit ? 3.0 : 2.4,
           });
           st.lastSpawnMs = now;
         }
@@ -298,14 +289,14 @@ export default function ThreatMap({
               x: p.targetX,
               y: p.targetY,
               radius: 4,
-              maxRadius: 32,
-              alpha: 0.8,
+              maxRadius: 26,
+              alpha: 0.7,
             });
             continue;
           }
 
-          const tailStart = Math.max(0, p.progress - 0.16);
-          const steps = 12;
+          const tailStart = Math.max(0, p.progress - 0.15);
+          const steps = 10;
           ctx.beginPath();
           for (let i = 0; i <= steps; i++) {
             const t = tailStart + ((p.progress - tailStart) * i) / steps;
@@ -316,25 +307,14 @@ export default function ThreatMap({
           }
           const headX = evalQuad(p.sourceX, p.ctrlX, p.targetX, p.progress);
           const headY = evalQuad(p.sourceY, p.ctrlY, p.targetY, p.progress);
-          const tailX = evalQuad(p.sourceX, p.ctrlX, p.targetX, tailStart);
-          const tailY = evalQuad(p.sourceY, p.ctrlY, p.targetY, tailStart);
-
-          const grad = ctx.createLinearGradient(tailX, tailY, headX, headY);
-          grad.addColorStop(0, "rgba(56, 189, 248, 0)");
-          grad.addColorStop(1, p.color);
-          ctx.strokeStyle = grad;
-          ctx.lineWidth = 2.2;
+          ctx.strokeStyle = p.color;
+          ctx.lineWidth = 2;
           ctx.lineCap = "round";
           ctx.stroke();
 
           ctx.beginPath();
-          ctx.arc(headX, headY, p.size * 2, 0, Math.PI * 2);
-          ctx.fillStyle = p.glowColor;
-          ctx.fill();
-
-          ctx.beginPath();
-          ctx.arc(headX, headY, p.size * 0.9, 0, Math.PI * 2);
-          ctx.fillStyle = "#f8fafc";
+          ctx.arc(headX, headY, p.size, 0, Math.PI * 2);
+          ctx.fillStyle = p.color;
           ctx.fill();
 
           nextProjectiles.push(p);
@@ -343,13 +323,13 @@ export default function ThreatMap({
 
         const nextRipples: ImpactRipple[] = [];
         for (const rp of st.ripples) {
-          rp.radius += 0.65;
-          rp.alpha *= 0.955;
-          if (rp.alpha > 0.04 && rp.radius < rp.maxRadius) {
+          rp.radius += 0.55;
+          rp.alpha *= 0.95;
+          if (rp.alpha > 0.05 && rp.radius < rp.maxRadius) {
             ctx.beginPath();
             ctx.arc(rp.x, rp.y, rp.radius, 0, Math.PI * 2);
-            ctx.strokeStyle = `rgba(239, 68, 68, ${rp.alpha.toFixed(3)})`;
-            ctx.lineWidth = 1.5;
+            ctx.strokeStyle = `rgba(207, 19, 34, ${rp.alpha.toFixed(3)})`;
+            ctx.lineWidth = 1.4;
             ctx.stroke();
             nextRipples.push(rp);
           }
@@ -360,22 +340,17 @@ export default function ThreatMap({
       }
 
       const pulseScale = isAnimating
-        ? 1 + Math.sin(st.pulsePhase) * 0.16
+        ? 1 + Math.sin(st.pulsePhase) * 0.14
         : 1;
       ctx.beginPath();
-      ctx.arc(target.x, target.y, 16 * pulseScale, 0, Math.PI * 2);
-      ctx.strokeStyle = "rgba(239, 68, 68, 0.35)";
-      ctx.lineWidth = 1.4;
+      ctx.arc(target.x, target.y, 13 * pulseScale, 0, Math.PI * 2);
+      ctx.strokeStyle = "rgba(207, 19, 34, 0.38)";
+      ctx.lineWidth = 1.2;
       ctx.stroke();
 
       ctx.beginPath();
-      ctx.arc(target.x, target.y, 10 * pulseScale, 0, Math.PI * 2);
-      ctx.fillStyle = "rgba(239, 68, 68, 0.22)";
-      ctx.fill();
-
-      ctx.beginPath();
       ctx.arc(target.x, target.y, 4, 0, Math.PI * 2);
-      ctx.fillStyle = "#ef4444";
+      ctx.fillStyle = "#cf1322";
       ctx.fill();
 
       if (isAnimating) {
@@ -396,16 +371,27 @@ export default function ThreatMap({
 
   const activeTooltip = pinnedSource || hoveredSource;
 
+  const mapBg = isDark ? "#14171c" : "#f8fafc";
+  const landFill = isDark ? "#262b35" : "#e2e8f0";
+  const hotFill = isDark ? "#1e3a8a" : "#bfdbfe";
+  const landStroke = isDark ? "#334155" : "#cbd5e1";
+
   return (
-    <div className="relative w-full overflow-hidden rounded-lg bg-[#081020] border border-[#1a2b4c]">
-      <div className="relative w-full aspect-[960/440] min-h-[190px]">
+    <div
+      className="relative w-full overflow-hidden rounded-md border"
+      style={{
+        backgroundColor: mapBg,
+        borderColor: isDark ? "#2a2f38" : "#e5e7eb",
+      }}
+    >
+      <div className="relative w-full aspect-[960/420] min-h-[190px]">
         <svg
           viewBox={`0 0 ${LOGICAL_WIDTH} ${LOGICAL_HEIGHT}`}
           className="absolute inset-0 h-full w-full select-none"
           role="img"
           aria-label={`Peta sebaran sumber serangan menuju ${targetLabel}`}
         >
-          <rect width={LOGICAL_WIDTH} height={LOGICAL_HEIGHT} fill="#081020" />
+          <rect width={LOGICAL_WIDTH} height={LOGICAL_HEIGHT} fill={mapBg} />
           <g>
             {countriesGeo.map((geo, idx) => {
               const name = String(geo.properties?.name || "");
@@ -417,9 +403,9 @@ export default function ThreatMap({
                 <path
                   key={`${geo.id || idx}`}
                   d={pathGenerator(geo as any) || ""}
-                  fill={isHot ? "#214b87" : "#15305a"}
-                  stroke="#285594"
-                  strokeWidth={0.55}
+                  fill={isHot ? hotFill : landFill}
+                  stroke={landStroke}
+                  strokeWidth={0.6}
                 />
               );
             })}
@@ -447,7 +433,7 @@ export default function ThreatMap({
                   fill="transparent"
                   tabIndex={0}
                   role="button"
-                  aria-label={`${src.country} (${src.source}): ${src.count} event dari ${src.latestIp}`}
+                  aria-label={`${src.country} (${src.source}): ${src.count} event`}
                   className="cursor-pointer focus:outline-none"
                   onMouseEnter={() => setHoveredSource(src)}
                   onMouseLeave={() => setHoveredSource(null)}
@@ -458,25 +444,14 @@ export default function ThreatMap({
                       prev?.key === src.key ? null : src
                     )
                   }
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter" || e.key === " ") {
-                      e.preventDefault();
-                      setPinnedSource((prev) =>
-                        prev?.key === src.key ? null : src
-                      );
-                    } else if (e.key === "Escape") {
-                      setPinnedSource(null);
-                      setHoveredSource(null);
-                    }
-                  }}
                 />
                 {isSelected && (
                   <circle
                     cx={src.x}
                     cy={src.y}
-                    r={9}
+                    r={8}
                     fill="none"
-                    stroke="#38bdf8"
+                    stroke="#1677ff"
                     strokeWidth={1.6}
                     className="pointer-events-none"
                   />
@@ -487,65 +462,65 @@ export default function ThreatMap({
         </svg>
 
         {loading && projectedSources.length === 0 && (
-          <div className="absolute inset-0 flex items-center justify-center bg-[#060b16]/75">
-            <p className="text-sm text-[#cbd5e1] font-medium">
-              Memuat telemetri geolokasi SafeLine WAF &amp; Wazuh SIEM...
-            </p>
+          <div className="absolute inset-0 flex items-center justify-center bg-black/20">
+            <span className="text-xs font-medium">
+              Memuat data geolokasi...
+            </span>
           </div>
         )}
 
         {activeTooltip && (
           <div
-            className="absolute left-3 top-3 z-10 max-w-[calc(100%-24px)] sm:max-w-[300px] rounded-md border border-[#2a4575] bg-[#0b1426]/95 px-3 py-2 text-xs shadow-lg"
-            role="status"
+            className="absolute left-3 top-3 z-10 max-w-[290px] rounded-md border px-3 py-2 text-xs shadow-md"
+            style={{
+              backgroundColor: isDark ? "#181b20" : "#ffffff",
+              borderColor: isDark ? "#334155" : "#e2e8f0",
+              color: isDark ? "#f8fafc" : "#0f172a",
+            }}
           >
-            <div className="flex items-center justify-between gap-3">
-              <span className="font-semibold text-[#f1f5f9]">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-semibold">
                 [{activeTooltip.countryCode}] {activeTooltip.country}
               </span>
-              <span className="rounded bg-[#13203b] px-1.5 py-0.5 font-mono text-[10px] uppercase text-[#38bdf8]">
-                {activeTooltip.source}
-              </span>
-              {pinnedSource && (
-                <button
-                  type="button"
-                  onClick={() => setPinnedSource(null)}
-                  className="text-[#94a3b8] hover:text-[#f1f5f9] px-1.5 py-0.5 rounded"
-                  aria-label="Tutup detail lokasi"
-                >
-                  ×
-                </button>
-              )}
+              <Tag color={activeTooltip.source === "safeline" ? "blue" : "orange"} className="m-0">
+                {activeTooltip.source.toUpperCase()}
+              </Tag>
             </div>
             {activeTooltip.city && (
-              <p className="text-[#cbd5e1] mt-0.5">{activeTooltip.city}</p>
+              <div className="text-[11px] opacity-75 mt-0.5">{activeTooltip.city}</div>
             )}
-            <div className="mt-1.5 flex items-center justify-between gap-4 text-[#94a3b8] font-mono">
+            <div className="mt-1.5 flex items-center justify-between gap-4 font-mono-num text-[11px]">
               <span>{activeTooltip.latestIp}</span>
-              <span className="text-[#fbbf24] font-semibold whitespace-nowrap">
+              <span className="font-semibold">
                 {activeTooltip.count.toLocaleString("id-ID")} event
               </span>
             </div>
-            <p className="mt-1 truncate font-mono text-[11px] text-[#38bdf8]">
+            <div className="mt-1 truncate font-mono-num text-[11px] text-[#1677ff]">
               {activeTooltip.latestUrl}
-            </p>
+            </div>
           </div>
         )}
       </div>
 
-      <div className="sm:absolute sm:bottom-2.5 sm:right-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 border-t sm:border border-[#1a2b4c] bg-[#060b16]/95 px-3 py-2 sm:px-2.5 sm:py-1.5 sm:rounded text-[11px] text-[#cbd5e1]">
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-[#38bdf8]" aria-hidden="true" />
-          SafeLine WAF
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-[#fb923c]" aria-hidden="true" />
-          Wazuh SIEM
-        </span>
-        <span className="inline-flex items-center gap-1.5">
-          <span className="h-2.5 w-2.5 rounded-full bg-[#ef4444]" aria-hidden="true" />
-          Kritis / Target ({targetLabel})
-        </span>
+      <div
+        className="flex flex-wrap items-center justify-between gap-3 border-t px-3 py-2 text-[11px]"
+        style={{
+          borderColor: isDark ? "#2a2f38" : "#e5e7eb",
+          color: isDark ? "#cbd5e1" : "#475569",
+        }}
+      >
+        <div className="flex flex-wrap items-center gap-4">
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-[#1677ff]" /> SafeLine WAF
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-[#fa8c16]" /> Wazuh SIEM
+          </span>
+          <span className="inline-flex items-center gap-1.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-[#cf1322]" /> Kritis / Target ({targetLabel})
+          </span>
+        </div>
+        <span>Klik atau arahkan kursor ke titik sumber untuk detail</span>
       </div>
     </div>
   );

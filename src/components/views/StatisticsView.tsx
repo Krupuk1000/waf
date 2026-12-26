@@ -1,56 +1,27 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React from "react";
 import Link from "next/link";
+import {
+  Button,
+  Card,
+  Col,
+  Row,
+  Select,
+  Statistic,
+  Table,
+  Tag,
+  Typography,
+} from "antd";
+import type { ColumnsType } from "antd/es/table";
 import { useWaf } from "@/context/WafContext";
 import ThreatMap from "@/components/charts/ThreatMap";
 import TrendChart from "@/components/charts/TrendChart";
 import StatusDonut from "@/components/charts/StatusDonut";
+import HorizontalBarChart from "@/components/charts/HorizontalBarChart";
+import type { UnifiedFeedEvent } from "@/lib/types";
 
-function useAnimatedNumber(target: number, reducedMotion: boolean): number {
-  const [display, setDisplay] = useState(target);
-  const currentRef = useRef(target);
-
-  useEffect(() => {
-    if (reducedMotion) {
-      currentRef.current = target;
-      setDisplay(target);
-      return;
-    }
-    const startVal = currentRef.current;
-    const diff = target - startVal;
-    if (diff === 0) return;
-
-    const duration = 450;
-    const startTime = performance.now();
-    let rafId = 0;
-
-    const step = (now: number) => {
-      const elapsed = now - startTime;
-      const t = Math.min(1, elapsed / duration);
-      const eased = 1 - Math.pow(1 - t, 3);
-      const nextVal = Math.round(startVal + diff * eased);
-      currentRef.current = nextVal;
-      setDisplay(nextVal);
-      if (t < 1) rafId = requestAnimationFrame(step);
-    };
-
-    rafId = requestAnimationFrame(step);
-    return () => cancelAnimationFrame(rafId);
-  }, [target, reducedMotion]);
-
-  return display;
-}
-
-function getStatusBadgeClasses(code: string, action?: string): string {
-  if (action === "deny" || /^5\d{2}$/.test(code) || code.startsWith("L1")) {
-    return "bg-[#2c1117] text-[#f87171] border-[#7f1d1d]";
-  }
-  if (/^4\d{2}$/.test(code)) {
-    return "bg-[#2a1f0d] text-[#fbbf24] border-[#78350f]";
-  }
-  return "bg-[#0d2238] text-[#38bdf8] border-[#1e4976]";
-}
+const { Text } = Typography;
 
 function formatWibTime(iso: string): string {
   try {
@@ -76,139 +47,175 @@ export default function StatisticsView() {
     sourceFilter,
     selectedAgent,
     setSelectedAgent,
-    newEventIds,
     setSelectedEvent,
   } = useWaf();
 
-  const animAccess = useAnimatedNumber(
-    data?.summary.totalAccess ?? 0,
-    reducedMotion
-  );
-  const animSlAttacks = useAnimatedNumber(
-    data?.summary.safelineAttacks ?? 0,
-    reducedMotion
-  );
-  const animWazuh = useAnimatedNumber(
-    data?.summary.wazuhAnomali ?? 0,
-    reducedMotion
-  );
-  const animIps = useAnimatedNumber(
-    data?.summary.uniqueIps ?? 0,
-    reducedMotion
-  );
-
-  const maxCountryCount = Math.max(
-    1,
-    ...(data?.countries.map((c) => c.count) || [1])
-  );
-  const maxEndpointCount = Math.max(
-    1,
-    ...(data?.endpoints.map((ep) => ep.count) || [1])
-  );
-  const maxSiteReq = Math.max(
-    1,
-    ...(data?.siteStats.map((s) => s.requests) || [1])
-  );
+  const columns: ColumnsType<UnifiedFeedEvent> = [
+    {
+      title: "Sumber",
+      dataIndex: "source",
+      width: 90,
+      render: (src: string) => (
+        <Tag color={src === "safeline" ? "blue" : "orange"} className="m-0">
+          {src === "safeline" ? "WAF" : "SIEM"}
+        </Tag>
+      ),
+    },
+    {
+      title: "Asal",
+      dataIndex: "country",
+      width: 150,
+      render: (_: string, row) => (
+        <span>
+          <Text code className="mr-1.5">
+            {row.countryCode}
+          </Text>
+          {row.country}
+        </span>
+      ),
+    },
+    {
+      title: "IP Sumber",
+      dataIndex: "srcip",
+      width: 140,
+      render: (ip: string) => <Text code>{ip}</Text>,
+    },
+    {
+      title: "Status",
+      dataIndex: "statusCode",
+      width: 95,
+      render: (code: string, row) => (
+        <Tag
+          color={
+            row.action === "deny" || /^5\d{2}$/.test(code)
+              ? "red"
+              : /^4\d{2}$/.test(code)
+              ? "orange"
+              : "blue"
+          }
+          className="m-0"
+        >
+          {code}
+        </Tag>
+      ),
+    },
+    {
+      title: "Host & Endpoint",
+      dataIndex: "url",
+      ellipsis: true,
+      render: (url: string, row) => (
+        <Button
+          type="link"
+          size="small"
+          onClick={() => setSelectedEvent(row)}
+          style={{ padding: 0, height: "auto", fontFamily: "var(--font-mono)" }}
+        >
+          {row.host}
+          {url}
+        </Button>
+      ),
+    },
+    {
+      title: "Waktu (WIB)",
+      dataIndex: "timestamp",
+      width: 105,
+      align: "right",
+      render: (ts: string) => (
+        <Text type="secondary" className="font-mono-num text-xs">
+          {formatWibTime(ts)}
+        </Text>
+      ),
+    },
+  ];
 
   return (
     <div className="space-y-4">
-      {/* KPI Telemetry Strip */}
-      <section
-        aria-label="Ringkasan metrik lalu lintas dan keamanan"
-        className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-3"
-      >
-        <div className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-3.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94a3b8]">
-            Total Akses (WAF)
-          </p>
-          <p className="mt-1 font-mono text-2xl font-bold text-[#f1f5f9] tabular-nums">
-            {data ? animAccess.toLocaleString("id-ID") : "..."}
-          </p>
-          <p className="mt-0.5 font-mono text-[11px] text-[#94a3b8]">
-            PV {(data?.summary.totalPv ?? 0).toLocaleString("id-ID")} · UV{" "}
-            {(data?.summary.totalSessions ?? 0).toLocaleString("id-ID")}
-          </p>
-        </div>
+      {/* KPI Row */}
+      <Row gutter={[16, 16]}>
+        <Col xs={12} sm={12} lg={6} xl={5}>
+          <Card size="small">
+            <Statistic
+              title="Total Akses (WAF)"
+              value={data?.summary.totalAccess ?? 0}
+              loading={loading && !data}
+            />
+            <Text type="secondary" className="text-[11px] font-mono-num">
+              PV {(data?.summary.totalPv ?? 0).toLocaleString("id-ID")} · UV{" "}
+              {(data?.summary.totalSessions ?? 0).toLocaleString("id-ID")}
+            </Text>
+          </Card>
+        </Col>
+        <Col xs={12} sm={12} lg={6} xl={5}>
+          <Card size="small">
+            <Statistic
+              title={`Deteksi SafeLine (${windowRange})`}
+              value={data?.summary.safelineAttacks ?? 0}
+              valueStyle={{ color: "#1677ff" }}
+              loading={loading && !data}
+            />
+            <Text type="secondary" className="text-[11px] font-mono-num">
+              Blokir {data?.summary.safelineBlocked ?? 0} · Pantau{" "}
+              {data?.summary.safelineObserve ?? 0}
+            </Text>
+          </Card>
+        </Col>
+        <Col xs={12} sm={12} lg={6} xl={5}>
+          <Card size="small">
+            <Statistic
+              title="Anomali Wazuh SIEM"
+              value={data?.summary.wazuhAnomali ?? 0}
+              valueStyle={{ color: "#d46b08" }}
+              loading={loading && !data}
+            />
+            <Text type="secondary" className="text-[11px] font-mono-num">
+              4xx {(data?.summary.client4xx ?? 0).toLocaleString("id-ID")} · 5xx{" "}
+              {(data?.summary.server5xx ?? 0).toLocaleString("id-ID")}
+            </Text>
+          </Card>
+        </Col>
+        <Col xs={12} sm={12} lg={6} xl={5}>
+          <Card size="small">
+            <Statistic
+              title="IP Sumber Unik"
+              value={data?.summary.uniqueIps ?? 0}
+              loading={loading && !data}
+            />
+            <Text type="secondary" className="text-[11px] font-mono-num">
+              {data?.summary.countryCount ?? 0} negara terdeteksi
+            </Text>
+          </Card>
+        </Col>
+        <Col xs={24} sm={24} lg={24} xl={4}>
+          <Card size="small" style={{ height: "100%" }}>
+            <div className="text-xs text-gray-500 mb-2">Filter Host Wazuh</div>
+            <Select
+              value={selectedAgent}
+              onChange={(v) => setSelectedAgent(v)}
+              style={{ width: "100%" }}
+              options={[
+                { value: "all", label: "Semua Agent Wazuh" },
+                ...(data?.agents || []).map((ag) => ({
+                  value: ag.name,
+                  label: `${ag.name} (${ag.count.toLocaleString("id-ID")})`,
+                })),
+              ]}
+            />
+          </Card>
+        </Col>
+      </Row>
 
-        <div className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-3.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94a3b8]">
-            Deteksi SafeLine ({windowRange})
-          </p>
-          <p className="mt-1 font-mono text-2xl font-bold text-[#38bdf8] tabular-nums">
-            {data ? animSlAttacks.toLocaleString("id-ID") : "..."}
-          </p>
-          <p className="mt-0.5 font-mono text-[11px] text-[#cbd5e1]">
-            Blokir {data?.summary.safelineBlocked ?? 0} · Pantau{" "}
-            {data?.summary.safelineObserve ?? 0}
-          </p>
-        </div>
-
-        <div className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-3.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94a3b8]">
-            Anomali Wazuh SIEM
-          </p>
-          <p className="mt-1 font-mono text-2xl font-bold text-[#fbbf24] tabular-nums">
-            {data ? animWazuh.toLocaleString("id-ID") : "..."}
-          </p>
-          <p className="mt-0.5 font-mono text-[11px] text-[#94a3b8]">
-            4xx {(data?.summary.client4xx ?? 0).toLocaleString("id-ID")} · 5xx{" "}
-            {(data?.summary.server5xx ?? 0).toLocaleString("id-ID")}
-          </p>
-        </div>
-
-        <div className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-3.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94a3b8]">
-            IP Sumber Unik
-          </p>
-          <p className="mt-1 font-mono text-2xl font-bold text-[#f1f5f9] tabular-nums">
-            {data ? animIps.toLocaleString("id-ID") : "..."}
-          </p>
-          <p className="mt-0.5 font-mono text-[11px] text-[#94a3b8]">
-            {data?.summary.countryCount ?? 0} negara terdeteksi
-          </p>
-        </div>
-
-        <div className="col-span-2 sm:col-span-1 rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-3.5">
-          <p className="text-[11px] font-semibold uppercase tracking-wider text-[#94a3b8]">
-            Filter Host Wazuh
-          </p>
-          <select
-            value={selectedAgent}
-            onChange={(e) => setSelectedAgent(e.target.value)}
-            aria-label="Filter Host Wazuh"
-            className="mt-1.5 w-full h-[38px] rounded border border-[#243b67] bg-[#060b16] px-2 text-xs text-[#f1f5f9]"
+      {/* Main Content */}
+      <Row gutter={[16, 16]}>
+        <Col xs={24} xl={16} className="space-y-4">
+          <Card
+            size="small"
+            title="Peta Sebaran Serangan (SafeLine WAF + Wazuh SIEM)"
+            extra={
+              <Link href="/statistics/security">
+                Lihat Postur Keamanan →
+              </Link>
+            }
           >
-            <option value="all">Semua Agent Wazuh</option>
-            {(data?.agents || []).map((ag) => (
-              <option key={ag.name} value={ag.name}>
-                {ag.name} ({ag.count.toLocaleString("id-ID")})
-              </option>
-            ))}
-          </select>
-        </div>
-      </section>
-
-      {/* Main Grid */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        {/* Left 8 Cols */}
-        <div className="lg:col-span-8 space-y-4 min-w-0">
-          <section className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-3.5 sm:p-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-[#cbd5e1]">
-                Peta Serangan Terpadu (SafeLine WAF + Wazuh SIEM)
-              </h2>
-              <div className="flex items-center gap-3 text-xs">
-                <span className="text-[#94a3b8]">
-                  Target: {data?.summary.targetLabel || "Bogor · RSMM Gateway"}
-                </span>
-                <Link
-                  href="/statistics/security"
-                  className="font-semibold text-[#38bdf8] hover:underline"
-                >
-                  Lihat Postur Keamanan →
-                </Link>
-              </div>
-            </div>
             <ThreatMap
               geoArcs={data?.geoArcs || []}
               recentEvents={data?.events || []}
@@ -222,256 +229,141 @@ export default function StatisticsView() {
               reducedMotion={reducedMotion}
               loading={loading}
             />
-          </section>
+          </Card>
 
-          <section className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-3.5 sm:p-4">
-            <h2 className="mb-2.5 text-xs font-bold uppercase tracking-wider text-[#cbd5e1]">
-              Tren Lalu Lintas &amp; Deteksi Serangan ({windowRange})
-            </h2>
-            <TrendChart trends={data?.trends || []} />
-          </section>
+          <Card
+            size="small"
+            title={`Tren Lalu Lintas & Deteksi Serangan (${windowRange})`}
+          >
+            <TrendChart trends={data?.trends || []} height={250} />
+          </Card>
 
-          {/* Client OS & Browser + Top Sites */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <section className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4">
-              <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-[#cbd5e1]">
-                Sistem Operasi &amp; Browser Klien (WAF)
-              </h2>
-              <div className="grid grid-cols-2 gap-4 text-xs">
-                <div>
-                  <p className="text-[11px] font-semibold text-[#94a3b8] mb-2">
-                    Sistem Operasi
-                  </p>
-                  <ul className="space-y-1.5">
-                    {(data?.clientOs || []).length === 0 ? (
-                      <li className="text-[#94a3b8]">Belum ada data</li>
-                    ) : (
-                      data?.clientOs.map((item) => (
-                        <li
-                          key={item.name}
-                          className="flex items-center justify-between gap-2"
-                        >
-                          <span className="truncate text-[#f1f5f9]">
-                            {item.name}
-                          </span>
-                          <span className="font-mono text-[#38bdf8]">
-                            {item.percentage}%
-                          </span>
-                        </li>
-                      ))
-                    )}
-                  </ul>
-                </div>
-                <div>
-                  <p className="text-[11px] font-semibold text-[#94a3b8] mb-2">
-                    Browser / User-Agent
-                  </p>
-                  <ul className="space-y-1.5">
-                    {(data?.clientBrowsers || []).length === 0 ? (
-                      <li className="text-[#94a3b8]">Belum ada data</li>
-                    ) : (
-                      data?.clientBrowsers.map((item) => (
-                        <li
-                          key={item.name}
-                          className="flex items-center justify-between gap-2"
-                        >
-                          <span className="truncate text-[#f1f5f9]">
-                            {item.name}
-                          </span>
-                          <span className="font-mono text-[#fbbf24]">
-                            {item.percentage}%
-                          </span>
-                        </li>
-                      ))
-                    )}
-                  </ul>
-                </div>
-              </div>
-            </section>
-
-            <section className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4">
-              <div className="mb-3 flex items-center justify-between">
-                <h2 className="text-xs font-bold uppercase tracking-wider text-[#cbd5e1]">
-                  Lalu Lintas per Situs Terproteksi
-                </h2>
-                <Link
-                  href="/sites"
-                  className="text-xs font-semibold text-[#38bdf8] hover:underline"
-                >
-                  Kelola Situs →
-                </Link>
-              </div>
-              <ul className="space-y-2 text-xs">
-                {(data?.siteStats || []).slice(0, 5).map((s) => {
-                  const pct = Math.max(
-                    4,
-                    Math.round((s.requests / maxSiteReq) * 100)
-                  );
-                  return (
-                    <li key={s.id}>
-                      <div className="flex items-center justify-between gap-2 mb-1">
-                        <span className="truncate font-mono text-[#f1f5f9]">
-                          #{s.id} {s.domain}
-                        </span>
-                        <span className="shrink-0 font-mono text-[#cbd5e1]">
-                          {s.requests.toLocaleString("id-ID")} req ·{" "}
-                          <span className="text-[#fbbf24]">
-                            {s.attacksInWindow} deteksi
-                          </span>
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#13203b]">
-                        <div
-                          className="h-full rounded-full bg-[#38bdf8]"
-                          style={{ width: `${pct}%` }}
-                        />
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            </section>
-          </div>
-
-          <section className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-3.5 sm:p-4">
-            <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-              <h2 className="text-xs font-bold uppercase tracking-wider text-[#cbd5e1]">
-                Umpan Keamanan Langsung (Klik Endpoint untuk Inspeksi &amp; Blokir IP)
-              </h2>
-              <Link
-                href="/events"
-                className="text-xs font-semibold text-[#38bdf8] hover:underline"
+          <Row gutter={[16, 16]}>
+            <Col xs={24} md={12}>
+              <Card size="small" title="Sistem Operasi & Browser Klien (WAF)">
+                <Row gutter={16}>
+                  <Col span={12}>
+                    <Text type="secondary" className="block text-xs mb-2">
+                      Sistem Operasi
+                    </Text>
+                    <Table
+                      size="small"
+                      pagination={false}
+                      showHeader={false}
+                      rowKey="name"
+                      dataSource={data?.clientOs || []}
+                      columns={[
+                        { dataIndex: "name", ellipsis: true },
+                        {
+                          dataIndex: "percentage",
+                          align: "right",
+                          width: 64,
+                          render: (v: number) => <Text code>{v}%</Text>,
+                        },
+                      ]}
+                    />
+                  </Col>
+                  <Col span={12}>
+                    <Text type="secondary" className="block text-xs mb-2">
+                      Browser / User-Agent
+                    </Text>
+                    <Table
+                      size="small"
+                      pagination={false}
+                      showHeader={false}
+                      rowKey="name"
+                      dataSource={data?.clientBrowsers || []}
+                      columns={[
+                        { dataIndex: "name", ellipsis: true },
+                        {
+                          dataIndex: "percentage",
+                          align: "right",
+                          width: 64,
+                          render: (v: number) => <Text code>{v}%</Text>,
+                        },
+                      ]}
+                    />
+                  </Col>
+                </Row>
+              </Card>
+            </Col>
+            <Col xs={24} md={12}>
+              <Card
+                size="small"
+                title="Lalu Lintas per Situs Terproteksi"
+                extra={<Link href="/sites">Kelola Situs →</Link>}
               >
-                Buka Explorer Lengkap →
-              </Link>
-            </div>
+                <Table
+                  size="small"
+                  pagination={false}
+                  rowKey="id"
+                  dataSource={(data?.siteStats || []).slice(0, 5)}
+                  columns={[
+                    {
+                      title: "Domain",
+                      dataIndex: "domain",
+                      ellipsis: true,
+                      render: (d: string, r) => (
+                        <Text code>
+                          #{r.id} {d}
+                        </Text>
+                      ),
+                    },
+                    {
+                      title: "Request",
+                      dataIndex: "requests",
+                      align: "right",
+                      width: 90,
+                      render: (v: number) => v.toLocaleString("id-ID"),
+                    },
+                    {
+                      title: "Deteksi",
+                      dataIndex: "attacksInWindow",
+                      align: "right",
+                      width: 75,
+                      render: (v: number) => (
+                        <Tag color={v > 0 ? "orange" : "default"} className="m-0">
+                          {v}
+                        </Tag>
+                      ),
+                    },
+                  ]}
+                />
+              </Card>
+            </Col>
+          </Row>
 
-            <div className="overflow-x-auto max-h-[340px] overflow-y-auto rounded border border-[#1a2b4c]">
-              <table className="w-full min-w-[680px] border-collapse text-left text-xs">
-                <thead className="sticky top-0 z-10 bg-[#081020] text-[11px] uppercase tracking-wider text-[#94a3b8] border-b border-[#1a2b4c]">
-                  <tr>
-                    <th className="px-3 py-2.5">Sumber</th>
-                    <th className="px-3 py-2.5">Asal</th>
-                    <th className="px-3 py-2.5">IP</th>
-                    <th className="px-3 py-2.5">Status</th>
-                    <th className="px-3 py-2.5">Host &amp; Endpoint</th>
-                    <th className="px-3 py-2.5 text-right">Waktu</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#13203b]">
-                  {(data?.events || []).map((ev) => {
-                    const isNew = newEventIds.has(ev.id);
-                    return (
-                      <tr
-                        key={ev.id}
-                        className={`hover:bg-[#13203b]/60 ${
-                          isNew ? "animate-row-enter" : ""
-                        }`}
-                      >
-                        <td className="px-3 py-2 whitespace-nowrap">
-                          <span
-                            className={`rounded border px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase ${
-                              ev.source === "safeline"
-                                ? "border-[#1e4976] bg-[#0d2238] text-[#38bdf8]"
-                                : "border-[#78350f] bg-[#2a1f0d] text-[#fbbf24]"
-                            }`}
-                          >
-                            {ev.source === "safeline" ? "WAF" : "SIEM"}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 whitespace-nowrap text-[#f1f5f9]">
-                          <span className="inline-block w-6 font-mono font-semibold text-[#94a3b8]">
-                            {ev.countryCode}
-                          </span>
-                          {ev.country}
-                        </td>
-                        <td className="px-3 py-2 whitespace-nowrap font-mono text-[#cbd5e1]">
-                          {ev.srcip}
-                        </td>
-                        <td className="px-3 py-2 whitespace-nowrap">
-                          <span
-                            className={`inline-block rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold ${getStatusBadgeClasses(
-                              ev.statusCode,
-                              ev.action
-                            )}`}
-                          >
-                            {ev.statusCode}
-                          </span>
-                        </td>
-                        <td className="px-3 py-2 max-w-[270px]">
-                          <button
-                            type="button"
-                            onClick={() => setSelectedEvent(ev)}
-                            className="w-full text-left truncate font-mono text-[#38bdf8] hover:text-[#7dd3fc] hover:underline py-1"
-                          >
-                            <span className="text-[#94a3b8] mr-1">
-                              {ev.host}
-                            </span>
-                            {ev.url}
-                          </button>
-                        </td>
-                        <td className="px-3 py-2 whitespace-nowrap text-right font-mono text-[#94a3b8]">
-                          {formatWibTime(ev.timestamp)}
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </div>
+          <Card
+            size="small"
+            title="Umpan Keamanan Langsung"
+            extra={<Link href="/events">Buka Explorer Lengkap →</Link>}
+          >
+            <Table
+              size="small"
+              rowKey="id"
+              columns={columns}
+              dataSource={data?.events || []}
+              loading={loading && !data}
+              scroll={{ x: 680 }}
+              pagination={{ pageSize: 10, showSizeChanger: false }}
+            />
+          </Card>
+        </Col>
 
-        {/* Right 4 Cols */}
-        <div className="lg:col-span-4 space-y-4 min-w-0">
-          <section className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4">
-            <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-[#cbd5e1]">
-              Negara Sumber Serangan
-            </h2>
-            {!data || data.countries.length === 0 ? (
-              <p className="text-xs text-[#94a3b8]">
-                Belum ada data negara sumber.
-              </p>
-            ) : (
-              <ul className="space-y-2.5">
-                {data.countries.slice(0, 6).map((c) => {
-                  const widthPct = Math.max(
-                    5,
-                    Math.round((c.count / maxCountryCount) * 100)
-                  );
-                  return (
-                    <li key={c.country} className="text-xs">
-                      <div className="flex items-center justify-between gap-2 mb-1">
-                        <span className="truncate text-[#f1f5f9]">
-                          <span className="inline-block w-6 font-mono font-semibold text-[#94a3b8]">
-                            {c.countryCode}
-                          </span>
-                          {c.country}
-                        </span>
-                        <span className="shrink-0 font-mono text-[#cbd5e1]">
-                          <span className="text-[#94a3b8] mr-2">
-                            {c.percentage.toFixed(0)}%
-                          </span>
-                          {c.count.toLocaleString("id-ID")}
-                        </span>
-                      </div>
-                      <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#13203b]">
-                        <div
-                          className="h-full rounded-full bg-[#38bdf8]"
-                          style={{ width: `${widthPct}%` }}
-                        />
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
+        <Col xs={24} xl={8} className="space-y-4">
+          <Card size="small" title="Negara Sumber Serangan (Top 6)">
+            <HorizontalBarChart
+              items={(data?.countries || []).slice(0, 6).map((c) => ({
+                label: `[${c.countryCode}] ${c.country}`,
+                value: c.count,
+              }))}
+              color="#1677ff"
+              height={220}
+              ariaLabel="Grafik negara sumber serangan"
+            />
+          </Card>
 
-          <section className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4">
-            <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-[#cbd5e1]">
-              Distribusi Status &amp; Aksi
-            </h2>
+          <Card size="small" title="Distribusi Kode Status & Aksi">
             <StatusDonut
               statusCodes={data?.statusCodes || []}
               total={
@@ -479,46 +371,40 @@ export default function StatisticsView() {
                   ? data?.summary.safelineAttacks ?? 0
                   : data?.summary.wazuhAnomali ?? 0
               }
+              height={220}
             />
-          </section>
+          </Card>
 
-          <section className="rounded-lg border border-[#1a2b4c] bg-[#0b1426] p-4">
-            <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-[#cbd5e1]">
-              Endpoint Terdampak
-            </h2>
-            <ul className="space-y-2.5">
-              {(data?.endpoints || []).slice(0, 6).map((ep) => {
-                const widthPct = Math.max(
-                  5,
-                  Math.round((ep.count / maxEndpointCount) * 100)
-                );
-                return (
-                  <li key={`${ep.host}-${ep.url}`} className="text-xs">
-                    <div className="flex items-center justify-between gap-2 mb-1">
-                      <span
-                        className="truncate font-mono text-[#f1f5f9]"
-                        title={`${ep.host}${ep.url}`}
-                      >
-                        {ep.host !== "-" ? `${ep.host}` : ""}
-                        {ep.url}
-                      </span>
-                      <span className="shrink-0 font-mono text-[#cbd5e1]">
-                        {ep.count.toLocaleString("id-ID")}
-                      </span>
-                    </div>
-                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-[#13203b]">
-                      <div
-                        className="h-full rounded-full bg-[#fbbf24]"
-                        style={{ width: `${widthPct}%` }}
-                      />
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
-          </section>
-        </div>
-      </div>
+          <Card size="small" title="Endpoint Terdampak Teratas">
+            <Table
+              size="small"
+              pagination={false}
+              rowKey={(r) => `${r.host}-${r.url}`}
+              dataSource={(data?.endpoints || []).slice(0, 7)}
+              columns={[
+                {
+                  title: "Endpoint",
+                  dataIndex: "url",
+                  ellipsis: true,
+                  render: (u: string, r) => (
+                    <Text code title={`${r.host}${u}`}>
+                      {r.host !== "-" ? r.host : ""}
+                      {u}
+                    </Text>
+                  ),
+                },
+                {
+                  title: "Hit",
+                  dataIndex: "count",
+                  align: "right",
+                  width: 75,
+                  render: (v: number) => v.toLocaleString("id-ID"),
+                },
+              ]}
+            />
+          </Card>
+        </Col>
+      </Row>
     </div>
   );
 }
