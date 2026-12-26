@@ -264,14 +264,21 @@ export async function buildWafOverview(params: {
   const cutoffSec = nowSec - (WINDOW_SECONDS[window] || 86400);
 
   const allSafeLineRecords = synced.records;
-  const filteredRecords = allSafeLineRecords.filter((r) => {
-    const ts = toUnixSeconds(Number(r.created_at || 0));
-    if (ts < cutoffSec) return false;
-    if (siteId && siteId !== "all" && String(r.site_uuid) !== String(siteId)) {
-      return false;
-    }
-    return true;
-  });
+  const filteredRecords =
+    source === "wazuh"
+      ? []
+      : allSafeLineRecords.filter((r) => {
+          const ts = toUnixSeconds(Number(r.created_at || 0));
+          if (ts < cutoffSec) return false;
+          if (
+            siteId &&
+            siteId !== "all" &&
+            String(r.site_uuid) !== String(siteId)
+          ) {
+            return false;
+          }
+          return true;
+        });
 
   let safelineBlocked = 0;
   let safelineObserve = 0;
@@ -576,7 +583,7 @@ export async function buildWafOverview(params: {
       if (Number(r.action) === 1) b.blocked += 1;
     }
   }
-  if (wz?.trendBuckets) {
+  if (source !== "safeline" && wz?.trendBuckets) {
     for (const wb of wz.trendBuckets) {
       const aligned =
         Math.floor(Math.floor(wb.key / 1000) / stepSeconds) * stepSeconds;
@@ -590,15 +597,18 @@ export async function buildWafOverview(params: {
   const selectedSiteObj =
     siteId !== "all" ? sites.find((s) => String(s.id) === String(siteId)) : null;
 
-  const totalAccess = selectedSiteObj
-    ? Number(selectedSiteObj.req_value || 0)
-    : Number(slAdv?.access.access || 0);
+  const totalAccess =
+    source === "wazuh"
+      ? 0
+      : selectedSiteObj
+      ? Number(selectedSiteObj.req_value || 0)
+      : Number(slAdv?.access.access || 0);
 
   return {
     summary: {
       totalAccess,
-      totalPv: Number(slAdv?.access.pv || 0),
-      totalSessions: Number(slAdv?.access.session || 0),
+      totalPv: source === "wazuh" ? 0 : Number(slAdv?.access.pv || 0),
+      totalSessions: source === "wazuh" ? 0 : Number(slAdv?.access.session || 0),
       uniqueIps:
         source === "safeline"
           ? slIpSet.size
@@ -608,7 +618,7 @@ export async function buildWafOverview(params: {
       safelineAttacks: filteredRecords.length,
       safelineBlocked,
       safelineObserve,
-      wazuhAnomali: wz?.totalAnomali || 0,
+      wazuhAnomali: source === "safeline" ? 0 : wz?.totalAnomali || 0,
       client4xx:
         source === "safeline"
           ? safelineBlocked
@@ -635,7 +645,7 @@ export async function buildWafOverview(params: {
       targetCoords,
       fetchedAt: new Date().toISOString(),
     },
-    posture: slAdv?.posture || EMPTY_POSTURE,
+    posture: source === "wazuh" ? EMPTY_POSTURE : slAdv?.posture || EMPTY_POSTURE,
     trends: Array.from(bucketMap.values()),
     countries,
     statusCodes,

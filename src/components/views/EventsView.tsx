@@ -58,8 +58,22 @@ export default function EventsView() {
   const [site, setSite] = useState("all");
   const [action, setAction] = useState("all");
   const [query, setQuery] = useState("");
+  const [searchText, setSearchText] = useState("");
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const qParam = sp.get("q");
+    const siteParam = sp.get("site");
+    if (qParam) {
+      setQuery(qParam);
+      setSearchText(qParam);
+    }
+    if (siteParam) {
+      setSite(siteParam);
+    }
+  }, []);
 
   const loadData = useCallback(async () => {
     setLoading(true);
@@ -320,6 +334,14 @@ export default function EventsView() {
           <div className="flex flex-wrap items-center gap-2 mb-4">
             <Input.Search
               allowClear
+              value={searchText}
+              onChange={(e) => {
+                setSearchText(e.target.value);
+                if (!e.target.value) {
+                  setPage(1);
+                  setQuery("");
+                }
+              }}
               placeholder="Cari IP, host, URL, ASN, JA4, atau rule..."
               style={{ maxWidth: 340 }}
               onSearch={(val) => {

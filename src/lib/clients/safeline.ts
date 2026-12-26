@@ -231,7 +231,7 @@ export async function getSafeLineAdvanceStats(): Promise<{
   accessTrend: Array<{ time: number; count: number }>;
   interceptTrend: Array<{ time: number; count: number }>;
 }> {
-  const [access, attack, errorStatus, accessTrend, interceptTrend, postureStats] =
+  const [access, attack, errorStatus, accessTrend, interceptTrend, postureStats, policies] =
     await Promise.all([
       requestSafeLine<any>("GET", "/api/stat/advance/access"),
       requestSafeLine<any>("GET", "/api/stat/advance/attack"),
@@ -239,7 +239,15 @@ export async function getSafeLineAdvanceStats(): Promise<{
       requestSafeLine<any>("GET", "/api/stat/advance/trend/access"),
       requestSafeLine<any>("GET", "/api/stat/advance/trend/intercept"),
       requestSafeLine<any>("GET", "/api/open/security_posture/statistics"),
+      getSafeLinePolicies().catch(() => [] as SafeLinePolicy[]),
     ]);
+
+  const policyWhiteHits = policies
+    .filter((p) => p.is_enabled && Number(p.action) === 0)
+    .reduce((sum, p) => sum + Number(p.req_count || 0), 0);
+  const policyBlackHits = policies
+    .filter((p) => p.is_enabled && Number(p.action) === 1)
+    .reduce((sum, p) => sum + Number(p.req_count || 0), 0);
 
   return {
     access: {
@@ -251,10 +259,10 @@ export async function getSafeLineAdvanceStats(): Promise<{
     posture: {
       attack_deny: Number(postureStats?.attack_deny || 0),
       attack_allow: Number(postureStats?.attack_allow || 0),
-      black_hit: Number(postureStats?.black_hit || 0),
+      black_hit: Number(postureStats?.black_hit || 0) || policyBlackHits,
       black_deny: Number(postureStats?.black_deny || 0),
       black_allow: Number(postureStats?.black_allow || 0),
-      white_hit: Number(postureStats?.white_hit || 0),
+      white_hit: Number(postureStats?.white_hit || 0) || policyWhiteHits,
       acl_hit: Number(postureStats?.acl_hit || 0),
       waiting_hit: Number(postureStats?.waiting_hit || 0),
       challenge_deny: Number(postureStats?.challenge_deny || 0),

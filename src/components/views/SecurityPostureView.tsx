@@ -2,14 +2,25 @@
 
 import React from "react";
 import Link from "next/link";
-import { Button, Card, Col, Row, Statistic, Table, Tag, Typography } from "antd";
+import {
+  Alert,
+  Button,
+  Card,
+  Col,
+  Empty,
+  Row,
+  Statistic,
+  Table,
+  Tag,
+  Typography,
+} from "antd";
 import { useWaf } from "@/context/WafContext";
 import HorizontalBarChart from "@/components/charts/HorizontalBarChart";
 
 const { Text } = Typography;
 
 export default function SecurityPostureView() {
-  const { data, windowRange } = useWaf();
+  const { data, loading, windowRange, sourceFilter, setSourceFilter } = useWaf();
   const p = data?.posture;
 
   const postureCards = [
@@ -57,6 +68,20 @@ export default function SecurityPostureView() {
         </Text>
       </Card>
 
+      {sourceFilter === "wazuh" && (
+        <Alert
+          type="info"
+          showIcon
+          message="Filter 'Wazuh Saja' sedang aktif"
+          description="Metrik intersepsi WAF, kategori serangan SafeLine, ASN penyerang, dan TLS JA4 hanya berasal dari sensor SafeLine WAF."
+          action={
+            <Button size="small" onClick={() => setSourceFilter("all")}>
+              Tampilkan SafeLine + Wazuh
+            </Button>
+          }
+        />
+      )}
+
       <Row gutter={[16, 16]}>
         {postureCards.map((c) => (
           <Col xs={12} sm={12} md={6} key={c.label}>
@@ -64,6 +89,7 @@ export default function SecurityPostureView() {
               <Statistic
                 title={c.label}
                 value={c.value}
+                loading={loading && !data}
                 valueStyle={c.color ? { color: c.color } : undefined}
               />
             </Card>
@@ -74,15 +100,22 @@ export default function SecurityPostureView() {
       <Row gutter={[16, 16]}>
         <Col xs={24} lg={12}>
           <Card size="small" title="Kategori Serangan Terdeteksi">
-            <HorizontalBarChart
-              items={(data?.attackTypes || []).map((a) => ({
-                label: a.label,
-                value: a.count,
-              }))}
-              color="#cf1322"
-              height={320}
-              ariaLabel="Grafik kategori serangan terdeteksi"
-            />
+            {(data?.attackTypes || []).length > 0 ? (
+              <HorizontalBarChart
+                items={(data?.attackTypes || []).map((a) => ({
+                  label: a.label,
+                  value: a.count,
+                }))}
+                color="#cf1322"
+                height={320}
+                ariaLabel="Grafik kategori serangan terdeteksi"
+              />
+            ) : (
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description="Belum ada kategori serangan SafeLine pada filter saat ini"
+              />
+            )}
           </Card>
         </Col>
 
@@ -91,22 +124,32 @@ export default function SecurityPostureView() {
             <Table
               size="small"
               pagination={false}
+              loading={loading && !data}
+              scroll={{ x: "max-content" }}
               rowKey={(r) => `${r.asn}-${r.org}`}
               dataSource={data?.asns || []}
               columns={[
                 {
                   title: "ASN",
                   dataIndex: "asn",
-                  width: 95,
-                  render: (v: string) => <Tag color="blue">AS{v}</Tag>,
+                  width: 105,
+                  render: (v: string) => (
+                    <Tag color="blue" className="whitespace-nowrap">
+                      {v && v !== "-" ? `AS${v}` : "-"}
+                    </Tag>
+                  ),
                 },
                 { title: "Organisasi / ISP", dataIndex: "org", ellipsis: true },
                 {
                   title: "Event",
                   dataIndex: "count",
                   align: "right",
-                  width: 80,
-                  render: (v: number) => v.toLocaleString("id-ID"),
+                  width: 85,
+                  render: (v: number) => (
+                    <span className="font-mono-num whitespace-nowrap" style={{ whiteSpace: "nowrap" }}>
+                      {v.toLocaleString("id-ID")}
+                    </span>
+                  ),
                 },
               ]}
             />
@@ -116,6 +159,7 @@ export default function SecurityPostureView() {
             <Table
               size="small"
               pagination={false}
+              loading={loading && !data}
               scroll={{ x: "max-content" }}
               rowKey="fingerprint"
               dataSource={data?.ja4s || []}
@@ -124,24 +168,44 @@ export default function SecurityPostureView() {
                   title: "JA4 Fingerprint",
                   dataIndex: "fingerprint",
                   ellipsis: true,
-                  render: (v: string) => <Text code>{v}</Text>,
+                  render: (v: string) => (
+                    <Link
+                      href={`/events?q=${encodeURIComponent(v)}`}
+                      title="Cari log serangan dengan sidik jari JA4 ini"
+                    >
+                      <Text code>{v}</Text>
+                    </Link>
+                  ),
                 },
                 {
                   title: "Contoh IP",
                   dataIndex: "sampleIp",
                   width: 165,
                   render: (v: string) => (
-                    <Text code className="font-mono-num whitespace-nowrap" style={{ whiteSpace: "nowrap" }}>
-                      {v}
-                    </Text>
+                    <Link
+                      href={`/events?q=${encodeURIComponent(v)}`}
+                      title={`Cari riwayat serangan IP ${v} di Log Serangan`}
+                    >
+                      <Text
+                        code
+                        className="font-mono-num whitespace-nowrap"
+                        style={{ whiteSpace: "nowrap" }}
+                      >
+                        {v}
+                      </Text>
+                    </Link>
                   ),
                 },
                 {
                   title: "Hit",
                   dataIndex: "count",
                   align: "right",
-                  width: 75,
-                  render: (v: number) => v.toLocaleString("id-ID"),
+                  width: 80,
+                  render: (v: number) => (
+                    <span className="font-mono-num whitespace-nowrap" style={{ whiteSpace: "nowrap" }}>
+                      {v.toLocaleString("id-ID")}
+                    </span>
+                  ),
                 },
               ]}
             />
