@@ -43,24 +43,11 @@ import { useWaf } from "@/context/WafContext";
 import { useThemeMode } from "@/context/ThemeContext";
 import EventDetailModal from "@/components/modals/EventDetailModal";
 import ChangePasswordModal from "@/components/modals/ChangePasswordModal";
+import { formatWibClock } from "@/lib/formatTime";
 import type { DataSourceFilter, TimeWindow } from "@/lib/types";
 
 const { Sider, Header, Content } = Layout;
 const { Text } = Typography;
-
-function formatWibClock(iso: string): string {
-  try {
-    return new Intl.DateTimeFormat("en-GB", {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: false,
-      timeZone: "Asia/Jakarta",
-    }).format(new Date(iso));
-  } catch {
-    return "--:--:--";
-  }
-}
 
 export default function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();

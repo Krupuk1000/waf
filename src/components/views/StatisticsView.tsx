@@ -19,23 +19,10 @@ import ThreatMap from "@/components/charts/ThreatMap";
 import TrendChart from "@/components/charts/TrendChart";
 import StatusDonut from "@/components/charts/StatusDonut";
 import HorizontalBarChart from "@/components/charts/HorizontalBarChart";
+import { formatWibClock } from "@/lib/formatTime";
 import type { UnifiedFeedEvent } from "@/lib/types";
 
 const { Text } = Typography;
-
-function formatWibTime(iso: string): string {
-  try {
-    return new Intl.DateTimeFormat("en-GB", {
-      hour: "2-digit",
-      minute: "2-digit",
-      second: "2-digit",
-      hour12: false,
-      timeZone: "Asia/Jakarta",
-    }).format(new Date(iso));
-  } catch {
-    return "--:--:--";
-  }
-}
 
 export default function StatisticsView() {
   const {
@@ -130,7 +117,7 @@ export default function StatisticsView() {
           className="font-mono-num text-xs whitespace-nowrap"
           style={{ whiteSpace: "nowrap" }}
         >
-          {formatWibTime(ts)}
+          {formatWibClock(ts)}
         </Text>
       ),
     },

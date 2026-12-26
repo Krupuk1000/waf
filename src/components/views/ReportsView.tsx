@@ -19,6 +19,7 @@ import {
 import type { ColumnsType } from "antd/es/table";
 import { DownloadOutlined } from "@ant-design/icons";
 import { useWaf } from "@/context/WafContext";
+import { formatWibDateTime } from "@/lib/formatTime";
 import type { AuditEntry } from "@/lib/types";
 
 const { Text } = Typography;
@@ -103,10 +104,10 @@ export default function ReportsView() {
     {
       title: "Waktu (WIB)",
       dataIndex: "timestamp",
-      width: 170,
+      width: 185,
       render: (ts: string) => (
-        <Text code className="text-xs">
-          {new Date(ts).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })}
+        <Text code className="text-xs whitespace-nowrap" style={{ whiteSpace: "nowrap" }}>
+          {formatWibDateTime(ts)}
         </Text>
       ),
     },

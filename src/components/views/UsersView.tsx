@@ -19,6 +19,7 @@ import {
 } from "antd";
 import type { ColumnsType } from "antd/es/table";
 import { useWaf } from "@/context/WafContext";
+import { formatWibDateTime } from "@/lib/formatTime";
 
 const { Text } = Typography;
 
@@ -161,10 +162,11 @@ export default function UsersView() {
     {
       title: "Login Terakhir (WIB)",
       dataIndex: "last_login_at",
+      width: 185,
       render: (ts: string | null) =>
         ts ? (
-          <Text code className="text-xs">
-            {new Date(ts).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })}
+          <Text code className="text-xs whitespace-nowrap" style={{ whiteSpace: "nowrap" }}>
+            {formatWibDateTime(ts)}
           </Text>
         ) : (
           "-"
@@ -197,10 +199,10 @@ export default function UsersView() {
     {
       title: "Kedaluwarsa (WIB)",
       dataIndex: "expires_at",
-      width: 175,
+      width: 185,
       render: (ts: string) => (
-        <Text code className="text-xs">
-          {new Date(ts).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })}
+        <Text code className="text-xs whitespace-nowrap" style={{ whiteSpace: "nowrap" }}>
+          {formatWibDateTime(ts)}
         </Text>
       ),
     },

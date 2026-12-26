@@ -16,6 +16,7 @@ import {
 import type { ColumnsType } from "antd/es/table";
 import { DownloadOutlined } from "@ant-design/icons";
 import { useWaf } from "@/context/WafContext";
+import { formatWibDateTime } from "@/lib/formatTime";
 import type { SafeLineSecurityEvent } from "@/lib/types";
 
 const { Text } = Typography;
@@ -128,17 +129,10 @@ export default function EventsView() {
     {
       title: "Waktu (WIB)",
       dataIndex: "timestampIso",
-      width: 155,
+      width: 170,
       render: (iso: string) => (
-        <Text code className="text-xs">
-          {new Date(iso).toLocaleString("id-ID", {
-            day: "2-digit",
-            month: "short",
-            hour: "2-digit",
-            minute: "2-digit",
-            second: "2-digit",
-            timeZone: "Asia/Jakarta",
-          })}
+        <Text code className="text-xs whitespace-nowrap" style={{ whiteSpace: "nowrap" }}>
+          {formatWibDateTime(iso, false)}
         </Text>
       ),
     },
@@ -288,9 +282,10 @@ export default function EventsView() {
     {
       title: "Waktu Mulai (WIB)",
       dataIndex: "startIso",
+      width: 185,
       render: (iso: string) => (
-        <Text code className="text-xs">
-          {new Date(iso).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" })}
+        <Text code className="text-xs whitespace-nowrap" style={{ whiteSpace: "nowrap" }}>
+          {formatWibDateTime(iso)}
         </Text>
       ),
     },

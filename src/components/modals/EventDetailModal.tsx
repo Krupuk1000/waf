@@ -2,6 +2,7 @@
 
 import React, { useEffect, useState } from "react";
 import { Alert, Button, Descriptions, Modal, Space, Tag, Typography } from "antd";
+import { formatWibDateTime } from "@/lib/formatTime";
 import type { SafeLineRecord, UnifiedFeedEvent } from "@/lib/types";
 
 const { Text } = Typography;
@@ -57,11 +58,7 @@ export default function EventDetailModal({
 
   if (!event) return null;
 
-  const formattedTime = new Intl.DateTimeFormat("id-ID", {
-    dateStyle: "medium",
-    timeStyle: "medium",
-    timeZone: "Asia/Jakarta",
-  }).format(new Date(event.timestamp));
+  const formattedTime = formatWibDateTime(event.timestamp);
 
   const handleBlockIp = async () => {
     if (!isAdmin) {
