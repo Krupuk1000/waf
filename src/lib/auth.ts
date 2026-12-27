@@ -26,11 +26,17 @@ interface CookiePayload {
   exp: number;
 }
 
+const DEV_FALLBACK_SECRET = crypto.randomBytes(32).toString("hex");
+
 function getSecret(): string {
-  return (
-    process.env.WAF_SESSION_SECRET ||
-    "rsmm-waf-command-center-default-dev-secret-2026"
-  );
+  const secret = (process.env.WAF_SESSION_SECRET || "").trim();
+  if (secret && secret !== "rsmm-waf-session-secret-change-me") {
+    return secret;
+  }
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("WAF_SESSION_SECRET wajib dikonfigurasi di environment production");
+  }
+  return DEV_FALLBACK_SECRET;
 }
 
 function signCookie(payload: CookiePayload): string {
@@ -198,6 +204,117 @@ export async function revokeSessionToken(token?: string | null): Promise<void> {
   } catch {
     // ignore cleanup failures
   }
+}
+
+export async function revokeUserSessions(
+  userId: number,
+  exceptSessionId?: string
+): Promise<void> {
+  if (!isPostgresConfigured()) return;
+  try {
+    await ensureWafSchema();
+    const pool = getPgPool();
+    if (exceptSessionId) {
+      await pool.query(
+        `DELETE FROM waf_sessions WHERE user_id = $1 AND id::text <> $2`,
+        [userId, exceptSessionId]
+      );
+    } else {
+      await pool.query(`DELETE FROM waf_sessions WHERE user_id = $1`, [userId]);
+    }
+  } catch {
+    // ignore cleanup failures
+  }
+}
+
+const LOGIN_MAX_ATTEMPTS = 5;
+const LOGIN_WINDOW_SECONDS = 15 * 60;
+const LOGIN_LOCK_SECONDS = 15 * 60;
+
+function loginAttemptKeys(username: string, ipAddress: string): string[] {
+  const keys = [`user:${username.trim().toLowerCase()}`];
+  if (ipAddress && ipAddress !== "lan-direct") {
+    keys.push(`ip:${ipAddress}`);
+  }
+  return keys;
+}
+
+export async function checkLoginRateLimit(
+  username: string,
+  ipAddress: string
+): Promise<{ allowed: boolean; retryAfterSeconds: number }> {
+  if (!isPostgresConfigured()) return { allowed: true, retryAfterSeconds: 0 };
+  await ensureWafSchema();
+  const pool = getPgPool();
+  const keys = loginAttemptKeys(username, ipAddress);
+
+  const { rows } = await pool.query<{ retry_sec: number }>(
+    `SELECT CEIL(EXTRACT(EPOCH FROM (locked_until - NOW())))::int AS retry_sec
+     FROM waf_login_attempts
+     WHERE attempt_key = ANY($1) AND locked_until IS NOT NULL AND locked_until > NOW()
+     ORDER BY locked_until DESC
+     LIMIT 1`,
+    [keys]
+  );
+
+  if (rows[0]?.retry_sec > 0) {
+    return { allowed: false, retryAfterSeconds: rows[0].retry_sec };
+  }
+  return { allowed: true, retryAfterSeconds: 0 };
+}
+
+export async function recordLoginFailure(
+  username: string,
+  ipAddress: string
+): Promise<void> {
+  if (!isPostgresConfigured()) return;
+  await ensureWafSchema();
+  const pool = getPgPool();
+  const keys = loginAttemptKeys(username, ipAddress);
+
+  for (const key of keys) {
+    await pool.query(
+      `INSERT INTO waf_login_attempts (attempt_key, fail_count, first_failed_at, locked_until)
+       VALUES ($1, 1, NOW(), NULL)
+       ON CONFLICT (attempt_key) DO UPDATE SET
+         fail_count = CASE
+           WHEN waf_login_attempts.first_failed_at < NOW() - ($2 * INTERVAL '1 second')
+             THEN 1
+           ELSE waf_login_attempts.fail_count + 1
+         END,
+         first_failed_at = CASE
+           WHEN waf_login_attempts.first_failed_at < NOW() - ($2 * INTERVAL '1 second')
+             THEN NOW()
+           ELSE waf_login_attempts.first_failed_at
+         END,
+         locked_until = CASE
+           WHEN (
+             CASE
+               WHEN waf_login_attempts.first_failed_at < NOW() - ($2 * INTERVAL '1 second')
+                 THEN 1
+               ELSE waf_login_attempts.fail_count + 1
+             END
+           ) >= $3
+             THEN NOW() + ($4 * INTERVAL '1 second')
+           ELSE NULL
+         END`,
+      [key, LOGIN_WINDOW_SECONDS, LOGIN_MAX_ATTEMPTS, LOGIN_LOCK_SECONDS]
+    );
+  }
+}
+
+export async function clearLoginFailures(
+  username: string,
+  ipAddress: string
+): Promise<void> {
+  if (!isPostgresConfigured()) return;
+  await ensureWafSchema();
+  const pool = getPgPool();
+  const keys = loginAttemptKeys(username, ipAddress);
+  await pool.query(
+    `DELETE FROM waf_login_attempts WHERE attempt_key = ANY($1)`,
+    [keys]
+  );
 }
 
 export async function getCurrentSession(): Promise<AuthenticatedSession | null> {

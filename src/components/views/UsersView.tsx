@@ -272,10 +272,10 @@ export default function UsersView() {
                 name="password"
                 rules={[
                   { required: true, message: "Wajib diisi" },
-                  { min: 8, message: "Minimal 8 karakter" },
+                  { min: 10, message: "Minimal 10 karakter (kombinasi huruf besar, kecil, angka/simbol)" },
                 ]}
               >
-                <Input.Password placeholder="Minimal 8 karakter" />
+                <Input.Password placeholder="Minimal 10 karakter" />
               </Form.Item>
             </Col>
             <Col xs={12} sm={6} lg={4}>

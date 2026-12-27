@@ -56,19 +56,28 @@ export async function getCachedRecords(): Promise<{
 
 export async function mergeAndSaveRecords(
   incoming: SafeLineRecord[]
-): Promise<{ lastSyncAt: string | null; records: SafeLineRecord[] }> {
+): Promise<{
+  lastSyncAt: string | null;
+  records: SafeLineRecord[];
+  newRecords: SafeLineRecord[];
+}> {
   if (!isPostgresConfigured()) {
-    return { lastSyncAt: new Date().toISOString(), records: incoming };
+    return {
+      lastSyncAt: new Date().toISOString(),
+      records: incoming,
+      newRecords: incoming,
+    };
   }
   await ensureWafSchema();
   const pool = getPgPool();
+  const newRecords: SafeLineRecord[] = [];
 
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
     for (const r of incoming) {
       if (!r.event_id) continue;
-      await client.query(
+      const upsertRes = await client.query<{ inserted: boolean }>(
         `INSERT INTO waf_records (
            event_id, site_uuid, src_ip, socket_ip, protocol, host, url_path, dst_port,
            country, province, city, lng, lat, asn, asn_org, risk_level, action,
@@ -96,7 +105,8 @@ export async function mergeAndSaveRecords(
            req_body = COALESCE(NULLIF(EXCLUDED.req_body, ''), waf_records.req_body),
            payload = COALESCE(NULLIF(EXCLUDED.payload, ''), waf_records.payload),
            location = COALESCE(NULLIF(EXCLUDED.location, ''), waf_records.location),
-           synced_at = NOW()`,
+           synced_at = NOW()
+         RETURNING (xmax = 0) AS inserted`,
         [
           r.event_id,
           String(r.site_uuid || ""),
@@ -135,7 +145,23 @@ export async function mergeAndSaveRecords(
           r.reason || "",
         ]
       );
+      if (upsertRes.rows[0]?.inserted) {
+        newRecords.push(r);
+      }
     }
+
+    const retentionDays = Math.max(
+      7,
+      Number(process.env.WAF_RETENTION_DAYS || 90)
+    );
+    const cutoffEpoch = Math.floor(Date.now() / 1000) - retentionDays * 86400;
+    await client.query(`DELETE FROM waf_records WHERE created_at < $1`, [
+      cutoffEpoch,
+    ]);
+    await client.query(
+      `DELETE FROM waf_login_attempts WHERE first_failed_at < NOW() - INTERVAL '1 day'`
+    );
+
     await client.query("COMMIT");
   } catch (err) {
     await client.query("ROLLBACK");
@@ -144,7 +170,8 @@ export async function mergeAndSaveRecords(
     client.release();
   }
 
-  return getCachedRecords();
+  const cached = await getCachedRecords();
+  return { ...cached, newRecords };
 }
 
 export async function getAuditLog(): Promise<AuditEntry[]> {

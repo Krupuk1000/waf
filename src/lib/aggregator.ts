@@ -8,7 +8,8 @@ import {
   getSafeLineSites,
   getSafeLineSystem,
 } from "./clients/safeline";
-import { getCachedRecords, mergeAndSaveRecords } from "./store";
+import { getAlertSettings, getCachedRecords, mergeAndSaveRecords } from "./store";
+import { sendAlertNotification } from "./telegram";
 import { fetchWazuhThreatData } from "./wazuh";
 import type {
   AsnStat,
@@ -136,6 +137,7 @@ function toBreakdown(map: Map<string, number>): ClientBreakdownItem[] {
 }
 
 let lastSyncEpoch = 0;
+let lastCriticalAlertEpoch = 0;
 
 function sanitizeRecordList(records: SafeLineRecord[]): SafeLineRecord[] {
   return records.map((r) => {
@@ -215,6 +217,31 @@ export async function syncSafeLineRecordsIfNeeded(force = false): Promise<{
         }
       }
       const saved = await mergeAndSaveRecords(fetched);
+      if (cached.records.length > 0 && saved.newRecords.length > 0) {
+        const criticalNew = saved.newRecords.filter(
+          (r) => Number(r.risk_level || 0) >= 3 || Number(r.action) === 1
+        );
+        if (criticalNew.length > 0 && nowSec - lastCriticalAlertEpoch >= 300) {
+          const settings = await getAlertSettings().catch(() => null);
+          const hasChannel = Boolean(
+            settings &&
+              ((settings.telegramEnabled &&
+                settings.telegramBotToken.trim() &&
+                settings.telegramChatId.trim()) ||
+                settings.webhookUrl.trim())
+          );
+          if (settings?.alertOnCriticalAttack && hasChannel) {
+            lastCriticalAlertEpoch = nowSec;
+            const sample = criticalNew[0];
+            void sendAlertNotification("Deteksi Serangan Kritis Baru", [
+              `• Jumlah Baru: ${criticalNew.length} event`,
+              `• IP Sumber: \`${sample.src_ip || "-"}\` (${sample.country || "-"})`,
+              `• Target: ${sample.host || "-"}${sample.url_path || "/"}`,
+              `• Rule: ${formatRuleLabel(sample.rule_id || sample.module)}`,
+            ]).catch(() => {});
+          }
+        }
+      }
       return {
         lastSyncAt: saved.lastSyncAt,
         records: sanitizeRecordList(saved.records),

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getSessionFromRequest } from "@/lib/auth";
 import { getSafeLineRecordDetail } from "@/lib/safeline";
 import { getAppealedEventIds, getCachedRecords } from "@/lib/store";
 import { formatRuleLabel, toUnixSeconds } from "@/lib/aggregator";
@@ -8,9 +9,13 @@ import { getActiveBlockedIpChecker } from "@/lib/wafBlockStatus";
 export const dynamic = "force-dynamic";
 
 export async function GET(
-  _request: NextRequest,
+  request: NextRequest,
   context: { params: Promise<{ id: string }> }
 ) {
+  const session = await getSessionFromRequest(request);
+  if (!session) {
+    return NextResponse.json({ error: "Autentikasi diperlukan" }, { status: 401 });
+  }
   const { id } = await context.params;
   if (!id || !/^[a-zA-Z0-9_-]+$/.test(id)) {
     return NextResponse.json({ error: "Event ID tidak valid" }, { status: 400 });

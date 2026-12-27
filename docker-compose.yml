@@ -6,10 +6,26 @@ services:
     image: rsmm-waf-command-center:latest
     container_name: rsmm-waf-command-center
     restart: unless-stopped
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    mem_limit: 512m
+    cpus: "1.0"
+    tmpfs:
+      - /tmp
+      - /app/.next/cache:uid=1001,gid=1001
     ports:
       - "3010:3010"
     volumes:
       - ./data:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3010/api/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     environment:
       - NODE_ENV=production
       - PORT=3010
@@ -24,10 +40,13 @@ services:
       - SAFELINE_API_TOKEN=${SAFELINE_API_TOKEN}
       - WAZUH_INDEXER_URL=${WAZUH_INDEXER_URL:-https://wazuh.indexer:9200}
       - WAZUH_INDEXER_USER=${WAZUH_INDEXER_USER:-admin}
-      - WAZUH_INDEXER_PASS=${WAZUH_INDEXER_PASS:-SecretPassword}
+      - WAZUH_INDEXER_PASS=${WAZUH_INDEXER_PASS:-}
       - WAF_ADMIN_USER=${WAF_ADMIN_USER:-admin}
-      - WAF_ADMIN_PASS=${WAF_ADMIN_PASS:-S3m3ru114bgr}
-      - WAF_SESSION_SECRET=${WAF_SESSION_SECRET:-rsmm-waf-session-secret-change-me}
+      - WAF_ADMIN_PASS=${WAF_ADMIN_PASS:-}
+      - WAF_SESSION_SECRET=${WAF_SESSION_SECRET:?WAF_SESSION_SECRET must be set in .env}
+      - WAF_COOKIE_SECURE=${WAF_COOKIE_SECURE:-false}
+      - TRUST_PROXY=${TRUST_PROXY:-false}
+      - WAF_RETENTION_DAYS=${WAF_RETENTION_DAYS:-90}
       - TARGET_SERVER_LABEL=${TARGET_SERVER_LABEL:-Bogor · RSMM Gateway}
       - TARGET_LAT=${TARGET_LAT:--6.5971}
       - TARGET_LON=${TARGET_LON:-106.8060}

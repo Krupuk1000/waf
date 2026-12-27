@@ -1,7 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionFromRequest, isAdminRole, type UserRole } from "@/lib/auth";
+import {
+  getSessionFromRequest,
+  isAdminRole,
+  revokeUserSessions,
+  type UserRole,
+} from "@/lib/auth";
 import { getPgPool } from "@/lib/db/pool";
 import { ensureWafSchema, hashPassword } from "@/lib/db/schema";
+import { validatePasswordStrength } from "@/lib/security";
 import { appendAuditEntry } from "@/lib/store";
 
 export const dynamic = "force-dynamic";
@@ -75,11 +81,9 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
-      if (password.length < 8) {
-        return NextResponse.json(
-          { error: "Kata sandi minimal 8 karakter" },
-          { status: 400 }
-        );
+      const pwdError = validatePasswordStrength(password);
+      if (pwdError) {
+        return NextResponse.json({ error: pwdError }, { status: 400 });
       }
       if (!ALLOWED_ROLES.has(role)) {
         return NextResponse.json({ error: "Role tidak valid" }, { status: 400 });
@@ -143,11 +147,12 @@ export async function POST(request: NextRequest) {
         `UPDATE waf_users SET role = $1, updated_at = NOW() WHERE id = $2`,
         [role, userId]
       );
+      await revokeUserSessions(userId);
       await appendAuditEntry({
         actor: session.user,
         action: "USER_CHANGE_ROLE",
         target: `user_id:${userId}`,
-        detail: `Changed role to ${role}`,
+        detail: `Changed role to ${role} & revoked active sessions`,
         status: "success",
       });
       return NextResponse.json({ ok: true });
@@ -156,21 +161,20 @@ export async function POST(request: NextRequest) {
     if (op === "reset-password") {
       const userId = Number(body?.userId);
       const newPassword = String(body?.newPassword || "");
-      if (newPassword.length < 8) {
-        return NextResponse.json(
-          { error: "Kata sandi baru minimal 8 karakter" },
-          { status: 400 }
-        );
+      const pwdError = validatePasswordStrength(newPassword);
+      if (pwdError) {
+        return NextResponse.json({ error: pwdError }, { status: 400 });
       }
       await pool.query(
         `UPDATE waf_users SET password_hash = $1, updated_at = NOW() WHERE id = $2`,
         [hashPassword(newPassword), userId]
       );
+      await revokeUserSessions(userId);
       await appendAuditEntry({
         actor: session.user,
         action: "USER_RESET_PASSWORD",
         target: `user_id:${userId}`,
-        detail: `Admin reset password for user #${userId}`,
+        detail: `Admin reset password for user #${userId} & revoked active sessions`,
         status: "success",
       });
       return NextResponse.json({ ok: true });
@@ -197,11 +201,9 @@ export async function POST(request: NextRequest) {
         { status: 409 }
       );
     }
+    console.error("[waf/users] Error:", err);
     return NextResponse.json(
-      {
-        error: "Gagal memperbarui data pengguna",
-        detail: err instanceof Error ? err.message : String(err),
-      },
+      { error: "Gagal memperbarui data pengguna" },
       { status: 500 }
     );
   }

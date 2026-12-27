@@ -29,6 +29,13 @@ export const dynamic = "force-dynamic";
 const BLOCKLIST_GROUP_NAME = "RSMM WAF Command Center Blocklist";
 const BLOCKLIST_POLICY_NAME = "RSMM Command Center Auto Blocklist";
 
+const ALLOWED_POLICY_OPERATORS: Record<string, Set<string>> = {
+  src_ip: new Set(["eq", "cidr", "not_eq"]),
+  uri_no_query: new Set(["eq", "prefix", "has", "re"]),
+  uri: new Set(["eq", "prefix", "has", "re"]),
+  host: new Set(["eq", "match", "has"]),
+};
+
 function isValidIpv4OrCidr(ip: string): boolean {
   const clean = ip.trim();
   const match = clean.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/);
@@ -44,7 +51,11 @@ function isValidIpv4OrCidr(ip: string): boolean {
   return true;
 }
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const session = await getSessionFromRequest(request);
+  if (!session) {
+    return NextResponse.json({ error: "Autentikasi diperlukan" }, { status: 401 });
+  }
   try {
     const [policies, ipGroups, semantics, skynet, sites] = await Promise.all([
       getSafeLinePolicies(),
@@ -284,6 +295,29 @@ export async function POST(request: NextRequest) {
 
     if (op === "delete-ipgroup") {
       const id = Number(body?.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        return NextResponse.json({ error: "ID IP Group tidak valid" }, { status: 400 });
+      }
+      const [groups, settings] = await Promise.all([
+        getSafeLineIPGroups(),
+        getAlertSettings(),
+      ]);
+      const target = groups.find((g) => g.id === id);
+      if (!target || target.builtin) {
+        return NextResponse.json(
+          { error: "IP Group tidak ditemukan atau merupakan group bawaan" },
+          { status: 400 }
+        );
+      }
+      if (
+        target.id === settings.blocklistIpGroupId ||
+        target.comment === BLOCKLIST_GROUP_NAME
+      ) {
+        return NextResponse.json(
+          { error: "IP Group auto-blocklist sistem tidak dapat dihapus" },
+          { status: 400 }
+        );
+      }
       await deleteSafeLineIPGroup(id);
       await appendAuditEntry({
         actor: session.user,
@@ -317,8 +351,8 @@ export async function POST(request: NextRequest) {
     if (op === "create-policy") {
       const name = String(body?.name || "").trim();
       const action = Number(body?.action) === 0 ? 0 : 1;
-      const field = String(body?.field || "src_ip");
-      let operator = String(body?.operator || "eq");
+      const field = String(body?.field || "src_ip").trim();
+      let operator = String(body?.operator || "eq").trim();
       const value = String(body?.value || "").trim();
 
       if (!name || !value) {
@@ -327,8 +361,27 @@ export async function POST(request: NextRequest) {
           { status: 400 }
         );
       }
+      const allowedOps = ALLOWED_POLICY_OPERATORS[field];
+      if (!allowedOps) {
+        return NextResponse.json(
+          { error: "Field policy tidak diizinkan" },
+          { status: 400 }
+        );
+      }
       if (field === "src_ip" && value.includes("/") && operator === "eq") {
         operator = "cidr";
+      }
+      if (!allowedOps.has(operator)) {
+        return NextResponse.json(
+          { error: "Operator policy tidak valid untuk field tersebut" },
+          { status: 400 }
+        );
+      }
+      if (field === "src_ip" && !isValidIpv4OrCidr(value)) {
+        return NextResponse.json(
+          { error: "Format IPv4 / CIDR tidak valid" },
+          { status: 400 }
+        );
       }
 
       await createSafeLinePolicy({
@@ -350,6 +403,29 @@ export async function POST(request: NextRequest) {
 
     if (op === "delete-policy") {
       const id = Number(body?.id);
+      if (!Number.isInteger(id) || id <= 0) {
+        return NextResponse.json({ error: "ID Policy tidak valid" }, { status: 400 });
+      }
+      const [policies, settings] = await Promise.all([
+        getSafeLinePolicies(),
+        getAlertSettings(),
+      ]);
+      const target = policies.find((p) => p.id === id);
+      if (!target || target.builtin) {
+        return NextResponse.json(
+          { error: "Policy tidak ditemukan atau merupakan policy bawaan" },
+          { status: 400 }
+        );
+      }
+      if (
+        target.id === settings.blocklistPolicyId ||
+        target.name === BLOCKLIST_POLICY_NAME
+      ) {
+        return NextResponse.json(
+          { error: "Policy auto-blocklist sistem tidak dapat dihapus" },
+          { status: 400 }
+        );
+      }
       await deleteSafeLinePolicy(id);
       await appendAuditEntry({
         actor: session.user,

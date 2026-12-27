@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { buildWafOverview } from "@/lib/aggregator";
+import { getSessionFromRequest } from "@/lib/auth";
 import type { DataSourceFilter, TimeWindow } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -8,6 +9,10 @@ const ALLOWED_WINDOWS = new Set<TimeWindow>(["1h", "24h", "7d", "30d"]);
 const ALLOWED_SOURCES = new Set<DataSourceFilter>(["all", "safeline", "wazuh"]);
 
 export async function GET(request: NextRequest) {
+  const session = await getSessionFromRequest(request);
+  if (!session) {
+    return NextResponse.json({ error: "Autentikasi diperlukan" }, { status: 401 });
+  }
   const { searchParams } = new URL(request.url);
   const rawWindow = (searchParams.get("window") || "24h") as TimeWindow;
   const window: TimeWindow = ALLOWED_WINDOWS.has(rawWindow) ? rawWindow : "24h";

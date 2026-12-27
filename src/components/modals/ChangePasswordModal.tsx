@@ -89,11 +89,11 @@ export default function ChangePasswordModal({
           <Input.Password />
         </Form.Item>
         <Form.Item
-          label="Kata Sandi Baru (Min. 8 Karakter)"
+          label="Kata Sandi Baru (Min. 10 Karakter)"
           name="newPassword"
           rules={[
             { required: true, message: "Wajib diisi" },
-            { min: 8, message: "Minimal 8 karakter" },
+            { min: 10, message: "Minimal 10 karakter (kombinasi huruf besar, kecil, angka/simbol)" },
           ]}
         >
           <Input.Password />

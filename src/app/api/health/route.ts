@@ -6,32 +6,36 @@ import { ensureWafSchema } from "@/lib/db/schema";
 export const dynamic = "force-dynamic";
 
 export async function GET() {
-  let safeline = "unreachable";
-  let database = "not_configured";
+  let safelineOk = false;
+  let databaseOk = false;
 
   try {
-    const sys = await getSafeLineSystem();
-    safeline = `ok (${sys.version})`;
+    await getSafeLineSystem();
+    safelineOk = true;
   } catch (err) {
-    safeline = err instanceof Error ? err.message : "error";
+    console.error("[health] SafeLine check failed:", err);
   }
 
   if (isPostgresConfigured()) {
     try {
       await ensureWafSchema();
       await getPgPool().query("SELECT 1");
-      database = "ok (waf_command_center)";
+      databaseOk = true;
     } catch (err) {
-      database = err instanceof Error ? err.message : "error";
+      console.error("[health] Database check failed:", err);
     }
   }
 
   return NextResponse.json(
     {
-      status: "ok",
+      status: safelineOk && databaseOk ? "ok" : "degraded",
       service: "rsmm-waf-command-center",
-      safeline,
-      database,
+      safeline: safelineOk ? "ok" : "unreachable",
+      database: !isPostgresConfigured()
+        ? "not_configured"
+        : databaseOk
+        ? "ok"
+        : "error",
       timestamp: new Date().toISOString(),
     },
     { headers: { "Cache-Control": "no-store" } }

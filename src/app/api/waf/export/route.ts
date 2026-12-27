@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { syncSafeLineRecordsIfNeeded, toUnixSeconds } from "@/lib/aggregator";
 import { getSessionFromRequest } from "@/lib/auth";
+import { escapeCsvCell } from "@/lib/security";
 import { appendAuditEntry, getAppealedEventIds } from "@/lib/store";
 import { getActiveBlockedIpChecker } from "@/lib/wafBlockStatus";
 
@@ -13,14 +14,6 @@ const WINDOW_SECONDS: Record<string, number> = {
   "30d": 30 * 86400,
 };
 
-function csvEscape(val: unknown): string {
-  const str = String(val ?? "");
-  if (str.includes(",") || str.includes('"') || str.includes("\n")) {
-    return `"${str.replace(/"/g, '""')}"`;
-  }
-  return str;
-}
-
 export async function GET(request: NextRequest) {
   const session = await getSessionFromRequest(request);
   if (!session) {
@@ -32,7 +25,8 @@ export async function GET(request: NextRequest) {
 
   const { searchParams } = new URL(request.url);
   const format = searchParams.get("format") === "json" ? "json" : "csv";
-  const window = searchParams.get("window") || "24h";
+  const rawWindow = searchParams.get("window") || "24h";
+  const window = WINDOW_SECONDS[rawWindow] ? rawWindow : "24h";
   const site = searchParams.get("site") || "all";
 
   const cutoff = Math.floor(Date.now() / 1000) - (WINDOW_SECONDS[window] || 86400);
@@ -94,25 +88,25 @@ export async function GET(request: NextRequest) {
 
   const lines = rows.map((r) =>
     [
-      csvEscape(r.event_id),
-      csvEscape(
+      escapeCsvCell(r.event_id),
+      escapeCsvCell(
         new Date(toUnixSeconds(Number(r.created_at || 0)) * 1000).toISOString()
       ),
-      csvEscape(r.site_uuid),
-      csvEscape(r.src_ip),
-      csvEscape(r.country),
-      csvEscape(r.city),
-      csvEscape(r.asn),
-      csvEscape(r.asn_org),
-      csvEscape(r.host),
-      csvEscape(r.url_path),
-      csvEscape(r.dst_port),
-      csvEscape(r.rule_id || r.module),
-      csvEscape(r.risk_level),
-      csvEscape(Number(r.action) === 1 ? "BLOCK" : "OBSERVE"),
-      csvEscape(r.ip_blocked ? "true" : "false"),
-      csvEscape(r.false_positive ? "true" : "false"),
-      csvEscape(r.ja4_fingerprint),
+      escapeCsvCell(r.site_uuid),
+      escapeCsvCell(r.src_ip),
+      escapeCsvCell(r.country),
+      escapeCsvCell(r.city),
+      escapeCsvCell(r.asn),
+      escapeCsvCell(r.asn_org),
+      escapeCsvCell(r.host),
+      escapeCsvCell(r.url_path),
+      escapeCsvCell(r.dst_port),
+      escapeCsvCell(r.rule_id || r.module),
+      escapeCsvCell(r.risk_level),
+      escapeCsvCell(Number(r.action) === 1 ? "BLOCK" : "OBSERVE"),
+      escapeCsvCell(r.ip_blocked ? "true" : "false"),
+      escapeCsvCell(r.false_positive ? "true" : "false"),
+      escapeCsvCell(r.ja4_fingerprint),
     ].join(",")
   );
 

@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getSessionFromRequest } from "@/lib/auth";
+import { getSessionFromRequest, revokeUserSessions } from "@/lib/auth";
 import { getPgPool } from "@/lib/db/pool";
 import { hashPassword, verifyPasswordHash } from "@/lib/db/schema";
+import { validatePasswordStrength } from "@/lib/security";
 import { appendAuditEntry } from "@/lib/store";
 
 export async function POST(request: NextRequest) {
@@ -15,11 +16,9 @@ export async function POST(request: NextRequest) {
     const currentPassword = String(body?.currentPassword || "");
     const newPassword = String(body?.newPassword || "");
 
-    if (newPassword.length < 8) {
-      return NextResponse.json(
-        { error: "Kata sandi baru minimal 8 karakter" },
-        { status: 400 }
-      );
+    const pwdError = validatePasswordStrength(newPassword);
+    if (pwdError) {
+      return NextResponse.json({ error: pwdError }, { status: 400 });
     }
 
     const pool = getPgPool();
@@ -39,22 +38,21 @@ export async function POST(request: NextRequest) {
       `UPDATE waf_users SET password_hash = $1, updated_at = NOW() WHERE id = $2`,
       [hashPassword(newPassword), session.userId]
     );
+    await revokeUserSessions(session.userId, session.sessionId);
 
     await appendAuditEntry({
       actor: session.user,
       action: "USER_CHANGE_PASSWORD",
       target: `user:${session.user}`,
-      detail: "User updated own password",
+      detail: "User updated own password and revoked other active sessions",
       status: "success",
     });
 
     return NextResponse.json({ ok: true });
   } catch (err) {
+    console.error("[auth/change-password] Error:", err);
     return NextResponse.json(
-      {
-        error: "Gagal memperbarui kata sandi",
-        detail: err instanceof Error ? err.message : String(err),
-      },
+      { error: "Gagal memperbarui kata sandi" },
       { status: 500 }
     );
   }

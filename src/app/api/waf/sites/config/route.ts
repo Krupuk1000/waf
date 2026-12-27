@@ -31,8 +31,22 @@ export async function POST(request: NextRequest) {
     const siteId = Number(body?.siteId ?? -1);
 
     if (op === "healthcheck") {
-      const upstreams = Array.isArray(body?.upstreams) ? body.upstreams : [];
-      const hosts = Array.isArray(body?.hosts) ? body.hosts : [];
+      const rawUpstreams = Array.isArray(body?.upstreams) ? body.upstreams : [];
+      const rawHosts = Array.isArray(body?.hosts) ? body.hosts : [];
+      const upstreams = rawUpstreams
+        .slice(0, 20)
+        .map((u: unknown) => String(u || "").trim())
+        .filter((u: string) => /^(https?:\/\/)?[a-zA-Z0-9._-]+(:\d{1,5})?(\/.*)?$/.test(u));
+      const hosts = rawHosts
+        .slice(0, 20)
+        .map((h: unknown) => String(h || "").trim())
+        .filter((h: string) => /^[a-zA-Z0-9.*_-]{1,253}$/.test(h));
+      if (upstreams.length === 0) {
+        return NextResponse.json(
+          { error: "Daftar upstream healthcheck tidak valid" },
+          { status: 400 }
+        );
+      }
       const result = await checkSafeLineHealth(upstreams, hosts);
       return NextResponse.json({ ok: true, result });
     }

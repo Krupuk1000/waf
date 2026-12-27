@@ -105,7 +105,10 @@ export async function fetchWazuhThreatData(
     process.env.WAZUH_INDEXER_URL || "https://wazuh.indexer:9200"
   ).replace(/\/+$/, "");
   const user = process.env.WAZUH_INDEXER_USER || "admin";
-  const pass = process.env.WAZUH_INDEXER_PASS || "SecretPassword";
+  const pass = process.env.WAZUH_INDEXER_PASS || "";
+  if (!pass) {
+    throw new Error("WAZUH_INDEXER_PASS belum dikonfigurasi");
+  }
   const authHeader = `Basic ${Buffer.from(`${user}:${pass}`).toString("base64")}`;
 
   const gte = WINDOW_RANGE_MAP[window] || "now-24h";

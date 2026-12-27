@@ -1,6 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionFromRequest, isAdminRole } from "@/lib/auth";
 import {
+  isMaskedPlaceholder,
+  maskSecretValue,
+  validateWebhookUrl,
+} from "@/lib/security";
+import {
   appendAuditEntry,
   getAlertSettings,
   saveAlertSettings,
@@ -9,23 +14,20 @@ import { sendAlertNotification } from "@/lib/telegram";
 
 export const dynamic = "force-dynamic";
 
-function maskSecret(val: string): string {
-  if (!val) return "";
-  if (val.length <= 8) return "********";
-  return `${val.slice(0, 4)}...${val.slice(-4)}`;
-}
-
 export async function GET(request: NextRequest) {
   const session = await getSessionFromRequest(request);
+  if (!session) {
+    return NextResponse.json({ error: "Autentikasi diperlukan" }, { status: 401 });
+  }
+
   const settings = await getAlertSettings();
 
   return NextResponse.json(
     {
       ...settings,
-      telegramBotToken: isAdminRole(session?.role)
-        ? settings.telegramBotToken
-        : maskSecret(settings.telegramBotToken),
-      authenticated: Boolean(session),
+      telegramBotToken: maskSecretValue(settings.telegramBotToken),
+      telegramBotTokenConfigured: Boolean(settings.telegramBotToken),
+      authenticated: true,
     },
     { headers: { "Cache-Control": "no-store" } }
   );
@@ -45,7 +47,7 @@ export async function POST(request: NextRequest) {
     if (body?.testAlert) {
       const result = await sendAlertNotification("Uji Koneksi Alert WAF", [
         `• Penguji: ${session.user}`,
-        `• Status: Koneksi notifikasi dari 10.10.114.65:3010 berhasil.`,
+        `• Status: Koneksi notifikasi dari Command Center berhasil.`,
       ]);
       await appendAuditEntry({
         actor: session.user,
@@ -62,11 +64,25 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(result, { status: statusCode });
     }
 
+    const webhookCheck = validateWebhookUrl(String(body?.webhookUrl ?? ""));
+    if (!webhookCheck.ok) {
+      return NextResponse.json(
+        { error: webhookCheck.error || "URL Webhook tidak valid" },
+        { status: 400 }
+      );
+    }
+
+    const current = await getAlertSettings();
+    const rawToken = String(body?.telegramBotToken ?? "").trim();
+    const nextToken = isMaskedPlaceholder(rawToken, current.telegramBotToken)
+      ? current.telegramBotToken
+      : rawToken;
+
     const updated = await saveAlertSettings({
       telegramEnabled: Boolean(body?.telegramEnabled),
-      telegramBotToken: String(body?.telegramBotToken ?? ""),
-      telegramChatId: String(body?.telegramChatId ?? ""),
-      webhookUrl: String(body?.webhookUrl ?? ""),
+      telegramBotToken: nextToken,
+      telegramChatId: String(body?.telegramChatId ?? "").trim(),
+      webhookUrl: webhookCheck.url,
       alertOnCriticalAttack: Boolean(body?.alertOnCriticalAttack ?? true),
       alertOnConfigChange: Boolean(body?.alertOnConfigChange ?? true),
       syncIntervalSeconds: Number(body?.syncIntervalSeconds ?? 30),
@@ -80,13 +96,18 @@ export async function POST(request: NextRequest) {
       status: "success",
     });
 
-    return NextResponse.json({ ok: true, settings: updated });
-  } catch (error) {
-    return NextResponse.json(
-      {
-        error: "Gagal menyimpan pengaturan",
-        detail: error instanceof Error ? error.message : String(error),
+    return NextResponse.json({
+      ok: true,
+      settings: {
+        ...updated,
+        telegramBotToken: maskSecretValue(updated.telegramBotToken),
+        telegramBotTokenConfigured: Boolean(updated.telegramBotToken),
       },
+    });
+  } catch (error) {
+    console.error("[waf/settings] Error:", error);
+    return NextResponse.json(
+      { error: "Gagal menyimpan pengaturan" },
       { status: 400 }
     );
   }

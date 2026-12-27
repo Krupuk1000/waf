@@ -123,6 +123,13 @@ async function runMigrations(): Promise<void> {
       value JSONB NOT NULL,
       updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
     );
+
+    CREATE TABLE IF NOT EXISTS waf_login_attempts (
+      attempt_key VARCHAR(128) PRIMARY KEY,
+      fail_count INTEGER NOT NULL DEFAULT 0,
+      first_failed_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+      locked_until TIMESTAMPTZ
+    );
   `);
 
   // Seed initial admin account if waf_users table is empty
@@ -131,7 +138,13 @@ async function runMigrations(): Promise<void> {
   );
   if (Number(rows[0]?.count || 0) === 0) {
     const adminUser = (process.env.WAF_ADMIN_USER || "admin").trim();
-    const adminPass = process.env.WAF_ADMIN_PASS || "S3m3ru114bgr";
+    const adminPass = (process.env.WAF_ADMIN_PASS || "").trim();
+    if (!adminPass) {
+      console.error(
+        "[waf] Tabel waf_users kosong dan WAF_ADMIN_PASS belum diset; akun admin awal tidak dibuat otomatis."
+      );
+      return;
+    }
     await pool.query(
       `INSERT INTO waf_users (username, display_name, password_hash, role, is_active)
        VALUES ($1, $2, $3, 'admin', TRUE)

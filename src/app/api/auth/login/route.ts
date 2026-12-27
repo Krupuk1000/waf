@@ -1,8 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   authenticateAndCreateSession,
+  checkLoginRateLimit,
+  clearLoginFailures,
+  recordLoginFailure,
   SESSION_COOKIE_NAME,
 } from "@/lib/auth";
+import { getClientIp, isSecureRequest } from "@/lib/security";
 import { appendAuditEntry } from "@/lib/store";
 
 export async function POST(request: NextRequest) {
@@ -10,16 +14,36 @@ export async function POST(request: NextRequest) {
     const body = await request.json();
     const username = String(body?.username || "").trim();
     const password = String(body?.password || "");
-    const ipAddress =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      request.headers.get("x-real-ip") ||
-      "lan";
-    const userAgent = request.headers.get("user-agent") || "";
+    const ipAddress = getClientIp(request);
+    const userAgent = (request.headers.get("user-agent") || "").slice(0, 300);
 
     if (!username || !password) {
       return NextResponse.json(
         { error: "Nama pengguna dan kata sandi wajib diisi" },
         { status: 400 }
+      );
+    }
+
+    const rate = await checkLoginRateLimit(username, ipAddress);
+    if (!rate.allowed) {
+      await appendAuditEntry({
+        actor: username || "unknown",
+        action: "AUTH_LOGIN_RATE_LIMITED",
+        target: "dashboard",
+        detail: `Login temporarily locked (${rate.retryAfterSeconds}s remaining)`,
+        status: "error",
+        ipAddress,
+      });
+      return NextResponse.json(
+        {
+          error: `Terlalu banyak percobaan gagal. Coba lagi dalam ${Math.ceil(
+            rate.retryAfterSeconds / 60
+          )} menit.`,
+        },
+        {
+          status: 429,
+          headers: { "Retry-After": String(rate.retryAfterSeconds) },
+        }
       );
     }
 
@@ -31,6 +55,7 @@ export async function POST(request: NextRequest) {
     });
 
     if (!result) {
+      await recordLoginFailure(username, ipAddress);
       await appendAuditEntry({
         actor: username || "unknown",
         action: "AUTH_LOGIN_FAILED",
@@ -45,6 +70,7 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    await clearLoginFailures(username, ipAddress);
     await appendAuditEntry({
       actor: result.session.user,
       action: "AUTH_LOGIN",
@@ -63,17 +89,15 @@ export async function POST(request: NextRequest) {
     res.cookies.set(SESSION_COOKIE_NAME, result.token, {
       httpOnly: true,
       sameSite: "lax",
-      secure: false, // LAN HTTP access on 10.10.114.65:3010
+      secure: isSecureRequest(request),
       path: "/",
       maxAge: 12 * 60 * 60,
     });
     return res;
   } catch (err) {
+    console.error("[auth/login] Unexpected error:", err);
     return NextResponse.json(
-      {
-        error: "Gagal memproses autentikasi",
-        detail: err instanceof Error ? err.message : String(err),
-      },
+      { error: "Gagal memproses autentikasi" },
       { status: 500 }
     );
   }

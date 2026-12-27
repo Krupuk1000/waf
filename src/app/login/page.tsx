@@ -110,7 +110,6 @@ function LoginForm() {
 
         <Form
           layout="vertical"
-          initialValues={{ username: "admin" }}
           onFinish={handleFinish}
           requiredMark={false}
         >

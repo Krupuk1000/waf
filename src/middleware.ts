@@ -11,14 +11,44 @@ function base64UrlToUint8Array(b64url: string): Uint8Array {
   return arr;
 }
 
+function buildCsp(): string {
+  const scriptSrc =
+    process.env.NODE_ENV === "production"
+      ? "'self' 'unsafe-inline'"
+      : "'self' 'unsafe-inline' 'unsafe-eval'";
+  return [
+    "default-src 'self'",
+    `script-src ${scriptSrc}`,
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "font-src 'self' data:",
+    "connect-src 'self'",
+    "frame-ancestors 'none'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    "form-action 'self'",
+  ].join("; ");
+}
+
+function withSecurityHeaders(res: NextResponse): NextResponse {
+  res.headers.set("X-Frame-Options", "DENY");
+  res.headers.set("X-Content-Type-Options", "nosniff");
+  res.headers.set("Referrer-Policy", "strict-origin-when-cross-origin");
+  res.headers.set("Permissions-Policy", "camera=(), microphone=(), geolocation=()");
+  res.headers.set("Cross-Origin-Opener-Policy", "same-origin");
+  res.headers.set("Content-Security-Policy", buildCsp());
+  return res;
+}
+
 async function verifyEdgeToken(token?: string): Promise<boolean> {
   if (!token || !token.includes(".")) return false;
   const [encoded, sig] = token.split(".");
   if (!encoded || !sig) return false;
 
-  const secret =
-    process.env.WAF_SESSION_SECRET ||
-    "rsmm-waf-command-center-default-dev-secret-2026";
+  const secret = (process.env.WAF_SESSION_SECRET || "").trim();
+  if (!secret || secret === "rsmm-waf-session-secret-change-me") {
+    return false;
+  }
 
   try {
     const key = await crypto.subtle.importKey(
@@ -46,6 +76,12 @@ async function verifyEdgeToken(token?: string): Promise<boolean> {
 }
 
 export async function middleware(request: NextRequest) {
+  if (request.headers.has("x-middleware-subrequest")) {
+    return withSecurityHeaders(
+      NextResponse.json({ error: "Forbidden" }, { status: 403 })
+    );
+  }
+
   const { pathname } = request.nextUrl;
 
   if (
@@ -56,7 +92,7 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith("/api/auth/logout") ||
     pathname.startsWith("/api/auth/session")
   ) {
-    return NextResponse.next();
+    return withSecurityHeaders(NextResponse.next());
   }
 
   const token = request.cookies.get(SESSION_COOKIE_NAME)?.value;
@@ -64,26 +100,30 @@ export async function middleware(request: NextRequest) {
 
   if (pathname === "/login") {
     if (valid) {
-      return NextResponse.redirect(new URL("/statistics", request.url));
+      return withSecurityHeaders(
+        NextResponse.redirect(new URL("/statistics", request.url))
+      );
     }
-    return NextResponse.next();
+    return withSecurityHeaders(NextResponse.next());
   }
 
   if (!valid) {
     if (pathname.startsWith("/api/")) {
-      return NextResponse.json(
-        { error: "Autentikasi diperlukan. Silakan masuk terlebih dahulu." },
-        { status: 401 }
+      return withSecurityHeaders(
+        NextResponse.json(
+          { error: "Autentikasi diperlukan. Silakan masuk terlebih dahulu." },
+          { status: 401 }
+        )
       );
     }
     const loginUrl = new URL("/login", request.url);
     if (pathname !== "/") {
       loginUrl.searchParams.set("next", pathname);
     }
-    return NextResponse.redirect(loginUrl);
+    return withSecurityHeaders(NextResponse.redirect(loginUrl));
   }
 
-  return NextResponse.next();
+  return withSecurityHeaders(NextResponse.next());
 }
 
 export const config = {

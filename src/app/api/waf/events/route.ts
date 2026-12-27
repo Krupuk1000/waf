@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { getSessionFromRequest } from "@/lib/auth";
 import { getSafeLineSecurityEvents } from "@/lib/clients/safeline";
 import { getCountryCode, normalizeCountryName } from "@/lib/geo/countryCodes";
 import { toUnixSeconds } from "@/lib/aggregator";
@@ -7,6 +8,10 @@ import { getActiveBlockedIpChecker } from "@/lib/wafBlockStatus";
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
+  const session = await getSessionFromRequest(request);
+  if (!session) {
+    return NextResponse.json({ error: "Autentikasi diperlukan" }, { status: 401 });
+  }
   const { searchParams } = new URL(request.url);
   const page = Math.max(1, Number(searchParams.get("page") || 1));
   const pageSize = Math.min(

@@ -1,5 +1,6 @@
 import http from "node:http";
 import https from "node:https";
+import { validateWebhookUrl } from "./security";
 import { getAlertSettings } from "./store";
 
 export async function sendAlertNotification(
@@ -35,15 +36,20 @@ export async function sendAlertNotification(
 
   if (settings.webhookUrl.trim()) {
     attempted += 1;
-    try {
-      await postJson(settings.webhookUrl.trim(), {
-        source: "rsmm-waf-command-center",
-        title,
-        lines,
-        timestamp: new Date().toISOString(),
-      });
-    } catch (err) {
-      errors.push(`Webhook: ${err instanceof Error ? err.message : String(err)}`);
+    const webhookCheck = validateWebhookUrl(settings.webhookUrl);
+    if (!webhookCheck.ok) {
+      errors.push(`Webhook: ${webhookCheck.error || "URL Webhook tidak valid"}`);
+    } else {
+      try {
+        await postJson(webhookCheck.url, {
+          source: "rsmm-waf-command-center",
+          title,
+          lines,
+          timestamp: new Date().toISOString(),
+        });
+      } catch (err) {
+        errors.push(`Webhook: ${err instanceof Error ? err.message : String(err)}`);
+      }
     }
   }
 
