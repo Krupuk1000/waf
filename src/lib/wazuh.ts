@@ -99,8 +99,12 @@ export interface WazuhQueryResult {
 
 export async function fetchWazuhThreatData(
   window: TimeWindow,
-  agent: string
+  agent: string,
+  options?: { countryLimit?: number; hotspotLimit?: number; eventLimit?: number }
 ): Promise<WazuhQueryResult> {
+  const countryLimit = options?.countryLimit ?? 10;
+  const hotspotLimit = options?.hotspotLimit ?? 28;
+  const eventLimit = options?.eventLimit ?? 60;
   const baseUrl = (
     process.env.WAZUH_INDEXER_URL || "https://wazuh.indexer:9200"
   ).replace(/\/+$/, "");
@@ -158,7 +162,7 @@ export async function fetchWazuhThreatData(
 
   const [mainRes, agentRes] = await Promise.all([
     postJson(`${baseUrl}/wazuh-alerts-*/_search`, authHeader, {
-      size: 60,
+      size: eventLimit,
       track_total_hits: true,
       sort: [{ timestamp: { order: "desc" } }],
       _source: [
@@ -197,7 +201,7 @@ export async function fetchWazuhThreatData(
         unique_ips: { cardinality: { field: "data.srcip" } },
         country_count: { cardinality: { field: "GeoLocation.country_name" } },
         countries: {
-          terms: { field: "GeoLocation.country_name", size: 10 },
+          terms: { field: "GeoLocation.country_name", size: countryLimit },
         },
         status_codes: {
           terms: { field: "data.id", size: 12 },
@@ -217,7 +221,7 @@ export async function fetchWazuhThreatData(
           },
         },
         geo_hotspots: {
-          terms: { field: "GeoLocation.country_name", size: 28 },
+          terms: { field: "GeoLocation.country_name", size: hotspotLimit },
           aggs: {
             sample_hit: {
               top_hits: {
@@ -337,7 +341,9 @@ export async function fetchWazuhThreatData(
   const rawHits: Array<{ _id: string; _source?: any }> = mainRes?.hits?.hits ?? [];
   const events: UnifiedFeedEvent[] = rawHits.map((hit) => {
     const s = hit._source || {};
-    const country = normalizeCountryName(s?.GeoLocation?.country_name);
+    const rawCountry = s?.GeoLocation?.country_name;
+    const country = normalizeCountryName(rawCountry);
+    const countryCode = getCountryCode(rawCountry || country);
     const statusCode = s?.data?.id
       ? String(s.data.id)
       : s?.rule?.groups?.includes("sshd")
@@ -349,7 +355,7 @@ export async function fetchWazuhThreatData(
       timestamp: s.timestamp || s["@timestamp"] || new Date().toISOString(),
       srcip: s?.data?.srcip || "-",
       country,
-      countryCode: getCountryCode(country),
+      countryCode,
       city: s?.GeoLocation?.city_name || "",
       lat:
         typeof s?.GeoLocation?.location?.lat === "number"

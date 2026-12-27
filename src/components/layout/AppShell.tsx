@@ -23,6 +23,7 @@ import {
   BarChartOutlined,
   CloudServerOutlined,
   ControlOutlined,
+  EnvironmentOutlined,
   FileTextOutlined,
   GlobalOutlined,
   KeyOutlined,
@@ -121,6 +122,11 @@ export default function AppShell({ children }: { children: React.ReactNode }) {
       key: "/statistics/security",
       icon: <SecurityScanOutlined />,
       label: <Link href="/statistics/security">Postur Keamanan</Link>,
+    },
+    {
+      key: "/geoip",
+      icon: <EnvironmentOutlined />,
+      label: <Link href="/geoip">Monitor GeoIP</Link>,
     },
     {
       key: "/events",

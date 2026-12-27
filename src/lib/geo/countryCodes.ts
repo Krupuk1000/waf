@@ -220,13 +220,43 @@ const EN_TO_ID_COUNTRY: Record<string, string> = {
   Romania: "Rumania",
 };
 
+const ISO_TO_ATLAS_NAME: Record<string, string> = {
+  US: "United States of America",
+  RU: "Russia",
+  KR: "South Korea",
+  CZ: "Czechia",
+  NL: "Netherlands",
+  GB: "United Kingdom",
+  TW: "Taiwan",
+  VN: "Vietnam",
+  IR: "Iran",
+  TR: "Turkey",
+  MD: "Moldova",
+  BA: "Bosnia and Herz.",
+};
+
+const NORMALIZED_TO_ISO: Record<string, string> = (() => {
+  const map: Record<string, string> = {};
+  for (const [name, iso] of Object.entries(COUNTRY_TO_ISO)) {
+    map[name.toLowerCase()] = iso;
+  }
+  for (const [iso, idName] of Object.entries(ISO_TO_COUNTRY)) {
+    if (iso !== "LOCAL") {
+      map[idName.toLowerCase()] = iso;
+    }
+  }
+  return map;
+})();
+
 export function getCountryCode(countryOrIso?: string | null): string {
   if (!countryOrIso) return "--";
   const trimmed = countryOrIso.trim();
+  if (!trimmed) return "--";
   if (trimmed.length === 2 && /^[A-Za-z]{2}$/.test(trimmed)) {
     return trimmed.toUpperCase();
   }
-  const direct = COUNTRY_TO_ISO[trimmed];
+  const direct =
+    COUNTRY_TO_ISO[trimmed] || NORMALIZED_TO_ISO[trimmed.toLowerCase()];
   if (direct) return direct;
   return trimmed.slice(0, 2).toUpperCase();
 }
@@ -238,6 +268,8 @@ export function normalizeCountryName(countryOrIso?: string | null): string {
   const upper = trimmed.toUpperCase();
   if (ISO_TO_COUNTRY[upper]) return ISO_TO_COUNTRY[upper];
   if (EN_TO_ID_COUNTRY[trimmed]) return EN_TO_ID_COUNTRY[trimmed];
+  const iso = NORMALIZED_TO_ISO[trimmed.toLowerCase()];
+  if (iso && ISO_TO_COUNTRY[iso]) return ISO_TO_COUNTRY[iso];
   return trimmed;
 }
 
@@ -247,6 +279,7 @@ export function normalizeCountryName(countryOrIso?: string | null): string {
  */
 export function getAtlasCountryName(countryOrIso?: string | null): string {
   const code = getCountryCode(countryOrIso);
+  if (ISO_TO_ATLAS_NAME[code]) return ISO_TO_ATLAS_NAME[code];
   for (const [enName, iso] of Object.entries(COUNTRY_TO_ISO)) {
     if (iso === code) return enName;
   }
