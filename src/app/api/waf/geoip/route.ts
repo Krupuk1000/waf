@@ -74,21 +74,24 @@ export async function GET(request: NextRequest) {
   const window: TimeWindow = ALLOWED_WINDOWS.has(rawWindow) ? rawWindow : "24h";
   const rawSite = searchParams.get("site") || "all";
   const siteId = /^[0-9]+$/.test(rawSite) ? rawSite : "all";
+  const rawAgent = searchParams.get("agent") || "all";
+  const agent = /^[a-zA-Z0-9._-]+$/.test(rawAgent) ? rawAgent : "all";
   const rawSource = (searchParams.get("source") || "all") as DataSourceFilter;
   const source: DataSourceFilter = ALLOWED_SOURCES.has(rawSource) ? rawSource : "all";
   const countryFilter = (searchParams.get("country") || "all").trim();
   const query = (searchParams.get("q") || "").trim().toLowerCase();
+  const forceSync = searchParams.get("sync") === "1";
 
   const [slSyncRes, wazuhRes, isIpBlocked] = await Promise.all([
     source === "wazuh"
       ? Promise.resolve({ records: [], lastSyncAt: null })
-      : syncSafeLineRecordsIfNeeded(false).catch(() => ({
+      : syncSafeLineRecordsIfNeeded(forceSync).catch(() => ({
           records: [],
           lastSyncAt: null,
         })),
     source === "safeline"
       ? Promise.resolve(null)
-      : fetchWazuhThreatData(window, "all", {
+      : fetchWazuhThreatData(window, agent, {
           countryLimit: 50,
           hotspotLimit: 50,
           eventLimit: 100,
@@ -116,6 +119,7 @@ export async function GET(request: NextRequest) {
       countryCode: string;
       safelineCount: number;
       wazuhCount: number;
+      wazuhUniqueIps: number;
       blockedCount: number;
       ips: Set<string>;
     }
@@ -161,6 +165,7 @@ export async function GET(request: NextRequest) {
       countryCode,
       safelineCount: 0,
       wazuhCount: 0,
+      wazuhUniqueIps: 0,
       blockedCount: 0,
       ips: new Set<string>(),
     };
@@ -261,10 +266,12 @@ export async function GET(request: NextRequest) {
         countryCode: wc.countryCode,
         safelineCount: 0,
         wazuhCount: 0,
+        wazuhUniqueIps: 0,
         blockedCount: 0,
         ips: new Set<string>(),
       };
       cEntry.wazuhCount += wc.count;
+      cEntry.wazuhUniqueIps += wc.uniqueIps ?? 0;
       countryMap.set(wc.country, cEntry);
     }
 
@@ -355,7 +362,7 @@ export async function GET(request: NextRequest) {
         blockedCount: c.blockedCount,
         count: total,
         percentage: Math.round((total / totalCountryEvents) * 1000) / 10,
-        uniqueIps: c.ips.size,
+        uniqueIps: c.ips.size + c.wazuhUniqueIps,
       };
     })
     .sort((a, b) => b.count - a.count)
@@ -392,16 +399,22 @@ export async function GET(request: NextRequest) {
   const safelineCoveragePct =
     safelineTotal > 0 ? Math.round((safelineWithCoords / safelineTotal) * 100) : 0;
 
+  const totalUniqueIps =
+    countryFilter === "all" && !query && source !== "safeline" && wazuhRes
+      ? ipSet.size + wazuhRes.uniqueIps
+      : countries.reduce((max, c) => max + c.uniqueIps, 0) || ipSet.size;
+
   return NextResponse.json(
     {
       summary: {
         totalGeoEvents: totalCountryEvents === 1 && countries.length === 0 ? 0 : totalCountryEvents,
         uniqueCountries: countries.length,
         uniqueCities: cities.length,
-        uniqueIps: ipSet.size,
+        uniqueIps: totalUniqueIps,
         uniqueAsns: asns.length,
         topCountry: countries[0] || null,
       },
+      fetchedAt: new Date().toISOString(),
       health: {
         safelineOnline: source !== "wazuh" && (slSyncRes.records.length > 0 || slSyncRes.lastSyncAt !== null),
         wazuhOnline: Boolean(wazuhRes),

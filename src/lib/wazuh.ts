@@ -202,6 +202,9 @@ export async function fetchWazuhThreatData(
         country_count: { cardinality: { field: "GeoLocation.country_name" } },
         countries: {
           terms: { field: "GeoLocation.country_name", size: countryLimit },
+          aggs: {
+            unique_ips: { cardinality: { field: "data.srcip" } },
+          },
         },
         status_codes: {
           terms: { field: "data.id", size: 12 },
@@ -266,8 +269,11 @@ export async function fetchWazuhThreatData(
   const uniqueIps: number = aggs?.unique_ips?.value ?? 0;
   const countryCount: number = aggs?.country_count?.value ?? 0;
 
-  const countryBuckets: Array<{ key: string; doc_count: number }> =
-    aggs?.countries?.buckets ?? [];
+  const countryBuckets: Array<{
+    key: string;
+    doc_count: number;
+    unique_ips?: { value?: number };
+  }> = aggs?.countries?.buckets ?? [];
   const totalGeoHits =
     countryBuckets.reduce((acc, b) => acc + b.doc_count, 0) || totalAnomali || 1;
 
@@ -278,6 +284,7 @@ export async function fetchWazuhThreatData(
     percentage:
       Math.round((b.doc_count / Math.max(totalAnomali, totalGeoHits)) * 1000) /
       10,
+    uniqueIps: b.unique_ips?.value ?? 0,
   }));
 
   const statusBuckets: Array<{ key: string; doc_count: number }> =

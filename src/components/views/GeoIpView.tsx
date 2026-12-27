@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useCallback, useEffect, useState } from "react";
+import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   App as AntdApp,
+  Badge,
   Button,
   Card,
   Col,
@@ -23,7 +24,7 @@ import { EnvironmentOutlined, ReloadOutlined } from "@ant-design/icons";
 import ThreatMap from "@/components/charts/ThreatMap";
 import HorizontalBarChart from "@/components/charts/HorizontalBarChart";
 import { useWaf } from "@/context/WafContext";
-import { formatWibDateTime } from "@/lib/formatTime";
+import { formatWibClock, formatWibDateTime } from "@/lib/formatTime";
 import type { GeoArcSource, UnifiedFeedEvent } from "@/lib/types";
 
 const { Text } = Typography;
@@ -84,6 +85,7 @@ interface GeoIpResponse {
   };
   targetLabel: string;
   targetCoords: { lat: number; lon: number };
+  fetchedAt?: string;
   countries: GeoCountryRow[];
   cities: GeoCityRow[];
   asns: GeoAsnRow[];
@@ -94,8 +96,11 @@ interface GeoIpResponse {
 export default function GeoIpView() {
   const { message } = AntdApp.useApp();
   const {
+    data: overviewData,
     windowRange,
     selectedSite,
+    selectedAgent,
+    setSelectedAgent,
     sourceFilter,
     paused,
     reducedMotion,
@@ -104,41 +109,90 @@ export default function GeoIpView() {
 
   const [geoData, setGeoData] = useState<GeoIpResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
   const [countryFilter, setCountryFilter] = useState<string>("all");
   const [query, setQuery] = useState<string>("");
-
-  const loadGeoIp = useCallback(async () => {
-    setLoading(true);
-    try {
-      const params = new URLSearchParams({
-        window: windowRange,
-        site: selectedSite,
-        source: sourceFilter,
-        country: countryFilter,
-      });
-      if (query.trim()) params.set("q", query.trim());
-
-      const res = await fetch(`/api/waf/geoip?${params.toString()}`, {
-        cache: "no-store",
-      });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json?.error || `HTTP ${res.status}`);
-      setGeoData(json as GeoIpResponse);
-    } catch (err) {
-      message.error(
-        err instanceof Error ? err.message : "Gagal memuat data monitoring GeoIP"
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [windowRange, selectedSite, sourceFilter, countryFilter, query, message]);
+  const [debouncedQuery, setDebouncedQuery] = useState<string>("");
+  const [newEventIds, setNewEventIds] = useState<Set<string>>(new Set());
+  const prevEventIdsRef = useRef<Set<string>>(new Set());
 
   useEffect(() => {
-    loadGeoIp();
+    const timer = setTimeout(() => {
+      setDebouncedQuery(query.trim());
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [query]);
+
+  const loadGeoIp = useCallback(
+    async (isBackground = false, forceSync = false) => {
+      if (isBackground) setRefreshing(true);
+      else setLoading(true);
+      try {
+        const params = new URLSearchParams({
+          window: windowRange,
+          site: selectedSite,
+          agent: selectedAgent,
+          source: sourceFilter,
+          country: countryFilter,
+        });
+        if (debouncedQuery) params.set("q", debouncedQuery);
+        if (forceSync) params.set("sync", "1");
+
+        const res = await fetch(`/api/waf/geoip?${params.toString()}`, {
+          cache: "no-store",
+        });
+        const json = await res.json();
+        if (!res.ok) throw new Error(json?.error || `HTTP ${res.status}`);
+        const payload = json as GeoIpResponse;
+
+        const incomingIds = new Set(payload.recentGeoEvents.map((e) => e.id));
+        if (prevEventIdsRef.current.size > 0) {
+          const fresh = new Set<string>();
+          for (const id of incomingIds) {
+            if (!prevEventIdsRef.current.has(id)) fresh.add(id);
+          }
+          setNewEventIds(fresh);
+        }
+        prevEventIdsRef.current = incomingIds;
+
+        setGeoData(payload);
+      } catch (err) {
+        if (!isBackground) {
+          message.error(
+            err instanceof Error
+              ? err.message
+              : "Gagal memuat data monitoring GeoIP"
+          );
+        }
+      } finally {
+        setLoading(false);
+        setRefreshing(false);
+      }
+    },
+    [
+      windowRange,
+      selectedSite,
+      selectedAgent,
+      sourceFilter,
+      countryFilter,
+      debouncedQuery,
+      message,
+    ]
+  );
+
+  useEffect(() => {
+    loadGeoIp(false, false);
   }, [loadGeoIp]);
 
+  // Keep GeoIP view dynamically synced with WafContext live polling (8s) & Sinkron button
+  const overviewFetchedAt = overviewData?.summary.fetchedAt;
   useEffect(() => {
-    const onMutated = () => loadGeoIp();
+    if (!overviewFetchedAt) return;
+    loadGeoIp(true, false);
+  }, [overviewFetchedAt, loadGeoIp]);
+
+  useEffect(() => {
+    const onMutated = () => loadGeoIp(true, false);
     window.addEventListener("rsmm-waf-mutated", onMutated);
     return () => window.removeEventListener("rsmm-waf-mutated", onMutated);
   }, [loadGeoIp]);
@@ -334,10 +388,17 @@ export default function GeoIpView() {
       title: "Waktu (WIB)",
       dataIndex: "timestamp",
       width: 175,
-      render: (ts: string) => (
-        <Text code className="text-xs whitespace-nowrap">
-          {formatWibDateTime(ts)}
-        </Text>
+      render: (ts: string, r) => (
+        <Space size={4}>
+          <Text code className="text-xs whitespace-nowrap">
+            {formatWibDateTime(ts)}
+          </Text>
+          {newEventIds.has(r.id) && (
+            <Tag color="green" className="m-0">
+              BARU
+            </Tag>
+          )}
+        </Space>
       ),
     },
     {
@@ -420,6 +481,14 @@ export default function GeoIpView() {
         }
         extra={
           <Space wrap>
+            <Badge
+              status={paused ? "warning" : "processing"}
+              text={
+                <Text className="text-xs">
+                  {paused ? "Auto-Refresh Dijeda" : "Live Sync (8 dtk)"}
+                </Text>
+              }
+            />
             <Tag color={health?.safelineOnline ? "green" : "red"}>
               SafeLine GeoIP:{" "}
               {health?.safelineOnline
@@ -432,11 +501,11 @@ export default function GeoIpView() {
             </Tag>
             <Button
               size="small"
-              icon={<ReloadOutlined />}
-              loading={loading}
-              onClick={loadGeoIp}
+              icon={<ReloadOutlined spin={refreshing} />}
+              loading={loading || refreshing}
+              onClick={() => loadGeoIp(true, true)}
             >
-              Muat Ulang
+              Sinkron GeoIP
             </Button>
           </Space>
         }
@@ -457,26 +526,42 @@ export default function GeoIpView() {
                 })),
               ]}
             />
+            <Select
+              value={selectedAgent}
+              onChange={setSelectedAgent}
+              style={{ minWidth: 175 }}
+              options={[
+                { value: "all", label: "Semua Agen Wazuh" },
+                ...(overviewData?.agents || []).map((a) => ({
+                  value: a.name,
+                  label: `${a.name} (${a.count})`,
+                })),
+              ]}
+            />
             <Input.Search
               allowClear
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              onSearch={loadGeoIp}
+              onSearch={() => loadGeoIp(true, false)}
               placeholder="Cari IP, kota, ASN, atau host..."
-              style={{ width: 260 }}
+              style={{ width: 240 }}
             />
-            {(countryFilter !== "all" || query) && (
+            {(countryFilter !== "all" || selectedAgent !== "all" || query) && (
               <Button
                 onClick={() => {
                   setCountryFilter("all");
+                  setSelectedAgent("all");
                   setQuery("");
+                  setDebouncedQuery("");
                 }}
               >
                 Reset Filter
               </Button>
             )}
           </Space>
-          <Text type="secondary" className="text-xs">
+          <Text type="secondary" className="text-xs font-mono-num">
+            Update:{" "}
+            {geoData?.fetchedAt ? `${formatWibClock(geoData.fetchedAt)} WIB` : "-"} ·
             Sinkron SafeLine:{" "}
             {health?.lastSyncAt ? formatWibDateTime(health.lastSyncAt) : "-"} WIB
           </Text>
@@ -592,7 +677,7 @@ export default function GeoIpView() {
                     <Table
                       size="small"
                       rowKey={(r) => `${r.countryCode}-${r.country}`}
-                      loading={loading}
+                      loading={loading && !geoData}
                       columns={countryCols}
                       dataSource={countries}
                       scroll={{ x: "max-content" }}
@@ -609,7 +694,7 @@ export default function GeoIpView() {
                 <Table
                   size="small"
                   rowKey="key"
-                  loading={loading}
+                  loading={loading && !geoData}
                   columns={cityCols}
                   dataSource={geoData?.cities || []}
                   scroll={{ x: "max-content" }}
@@ -624,7 +709,7 @@ export default function GeoIpView() {
                 <Table
                   size="small"
                   rowKey={(r) => `${r.asn}-${r.org}-${r.countryCode}`}
-                  loading={loading}
+                  loading={loading && !geoData}
                   columns={asnCols}
                   dataSource={geoData?.asns || []}
                   scroll={{ x: "max-content" }}
@@ -639,7 +724,7 @@ export default function GeoIpView() {
                 <Table
                   size="small"
                   rowKey="id"
-                  loading={loading}
+                  loading={loading && !geoData}
                   columns={eventCols}
                   dataSource={geoData?.recentGeoEvents || []}
                   scroll={{ x: "max-content" }}

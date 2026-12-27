@@ -6,6 +6,7 @@ export interface CountryStat {
   countryCode: string;
   count: number;
   percentage: number;
+  uniqueIps?: number;
 }
 
 export interface StatusStat {
